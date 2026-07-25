@@ -639,7 +639,6 @@ The ones worth a reviewer's eye:
 recsys_two_stage/
 ├── README.md                     # This file
 ├── DATA_NOTES.md                 # EDA findings → design decisions (read first)
-├── PLAN_STAGE1/2/3.md            # The full three-stage build plan
 ├── data/
 │   ├── raw/
 │   │   ├── events.csv.gz          # The event log (32 MB, bundled, CC BY-NC-SA 4.0)

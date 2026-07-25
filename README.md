@@ -248,7 +248,6 @@ portfolio/
 ├── recsys_two_stage/           # Project 6: Two-stage recommenders (complete)
 │   ├── README.md               # Complete documentation
 │   ├── DATA_NOTES.md           # EDA findings → design decisions
-│   ├── PLAN_STAGE1/2/3.md      # Full three-stage build plan
 │   ├── src/reclab/             # Source code
 │   │   ├── data/              # Loading, sessionisation, iterative k-core
 │   │   ├── splitting/         # Temporal + leave-one-out protocols
