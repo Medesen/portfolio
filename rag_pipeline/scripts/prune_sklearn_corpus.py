@@ -29,13 +29,19 @@ KEEP_API = True  # keep entire api/ (small, useful)
 # Keep selected auto_examples subfolders (the "keep-a-bit-more" variant)
 KEEP_AUTO_EXAMPLES = {"preprocessing", "model_selection", "linear_model", "impute"}
 
-# Keep only these namespaces under modules/generated
+# Keep only these namespaces under modules/generated.
+# The list must cover every topic the evaluation test set asks about: a namespace
+# missing here produces gold labels that can never be matched, which silently caps
+# the achievable recall. See CHANGELOG "Iteration 6" for the incident this prevents.
 KEEP_GENERATED_PREFIXES = (
     "sklearn.linear_model.",
     "sklearn.preprocessing.",
     "sklearn.model_selection.",
     "sklearn.metrics.",
     "sklearn.impute.",
+    "sklearn.decomposition.",  # PCA and friends
+    "sklearn.compose.",  # ColumnTransformer
+    "sklearn.pipeline.",  # Pipeline, make_pipeline
 )
 
 # Top-level directories to delete entirely if present
@@ -83,7 +89,10 @@ CARD_TEMPLATE = """\
 
 ## Intended use
 - Retrieval-augmented Q&A over core scikit-learn topics (preprocessing, model selection,
-linear models, basic metrics/imputation) with short, grounded answers and citations.
+linear models, basic metrics/imputation, decomposition, composition and pipelines) with
+short, grounded answers and citations.
+- The kept namespaces must cover every topic the evaluation test set asks about. A namespace
+absent here yields gold labels that no retriever can ever match, silently capping recall.
 
 ## Notes and limitations
 - This is a *local snapshot* for reproducible evaluation; it does not auto-update.

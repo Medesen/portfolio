@@ -20,7 +20,10 @@
     sklearn.preprocessing.
     sklearn.model_selection.
     sklearn.metrics.
-    sklearn.impute.`
+    sklearn.impute.
+    sklearn.decomposition.
+    sklearn.compose.
+    sklearn.pipeline.`
 - `api/` (entire)
 - `auto_examples/` subfolders: impute, linear_model, model_selection, preprocessing
 - **Removed** everything else:
@@ -42,7 +45,10 @@
 
 ## Intended use
 - Retrieval-augmented Q&A over core scikit-learn topics (preprocessing, model selection,
-linear models, basic metrics/imputation) with short, grounded answers and citations.
+linear models, basic metrics/imputation, decomposition, composition and pipelines) with
+short, grounded answers and citations.
+- The kept namespaces must cover every topic the evaluation test set asks about. A namespace
+absent here yields gold labels that no retriever can ever match, silently capping recall.
 
 ## Notes and limitations
 - This is a *local snapshot* for reproducible evaluation; it does not auto-update.
@@ -51,5 +57,5 @@ add or rename pages. Re-run this same script to regenerate a consistent corpus.
 
 ## Provenance
 - Version: 1.7.2 
-- Processed at: 2026-07-17 11:09:44 UTC
+- Processed at: 2026-07-25 16:10:51 UTC
 - Script: scripts/prune_sklearn_corpus.py (deterministic rules as above)
