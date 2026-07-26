@@ -272,6 +272,21 @@ Each project is self-contained with its own:
 - Comprehensive test suite with pytest
 - Docker environment with automated setup
 - Complete dataset (where feasible and permitted by licensing)
+- A GitHub Actions workflow running lint and the full test suite on every push
+
+### A note on the CI gates, which are deliberately not uniform
+
+`end2end_churn` runs a seven-job pipeline: blocking lint, format and type gates, unit,
+integration and end-to-end suites, a coverage floor on each, a Docker build with live API
+smoke tests, container vulnerability and secret scanning, and a load test with SLO
+validation. Every other project runs a single job: lint plus its full suite, with the
+recommender additionally verifying its published numbers against committed result tables.
+
+That difference is the point rather than an oversight. `end2end_churn` is the project whose
+*subject* is production delivery, so its pipeline is part of what it demonstrates. The others
+are analysis and evaluation projects, where the thing worth gating is that the code runs and
+the reported numbers are reproducible. Adding a coverage floor to a forecasting study would
+add a number without adding an argument.
 
 ---
 

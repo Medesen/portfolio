@@ -66,18 +66,18 @@ jobs:
         run: |
           isort --check-only --diff .
 
-      - name: Type check with mypy — serving + training packages (blocking)
+      - name: Type check with mypy - serving + training packages (blocking)
         run: |
           # Gradual strictness boundary: the serving and training packages
           # (src/api, src/training, and both entry-point shims) are typed clean
           # under the strict config and must stay that way. New modules go here.
           mypy serve.py train.py src/api/ src/training/ --config-file pyproject.toml --follow-imports=silent
 
-      - name: Type check with mypy — full tree (advisory, non-blocking)
+      - name: Type check with mypy - full tree (advisory, non-blocking)
         run: |
           # Burn-down list: ~70 remaining errors, concentrated in src/config.py,
           # src/utils/drift.py, src/utils/io.py, src/evaluation/ and
-          # src/models/model_factory.py — mostly ML-library interface friction.
+          # src/models/model_factory.py - mostly ML-library interface friction.
           # Modules move to the blocking step above as they are cleaned.
           mypy src/ serve.py train.py --config-file pyproject.toml || echo "Type checking issues found (advisory, non-blocking)"
 
@@ -557,7 +557,7 @@ jobs:
           else
             echo "✅ All tests and load tests passed."
             echo "ℹ️  Security scan is ADVISORY: it ran and uploaded findings, but"
-            echo "    reported vulnerabilities do not fail this workflow — review"
+            echo "    reported vulnerabilities do not fail this workflow - review"
             echo "    the Security tab / scan logs."
           fi
 

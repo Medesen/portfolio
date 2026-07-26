@@ -43,7 +43,7 @@ jobs:
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.lock
           pip install --no-deps .
 
-      - name: Lint (ruff — syntax errors and the full F rule class)
+      - name: Lint (ruff - syntax errors and the full F rule class)
         run: |
           pip install ruff==0.15.22
           ruff check --select E9,F .
