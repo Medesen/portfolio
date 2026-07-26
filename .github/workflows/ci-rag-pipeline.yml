@@ -48,10 +48,11 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.lock -r requirements-dev.txt
 
-      - name: Lint (ruff — syntax errors and the full F rule class)
-        run: |
-          pip install ruff
-          ruff check --select E9,F .
+      # ruff comes from requirements-dev.txt, installed above, so the linter CI
+      # enforces is the one the project declares. It used to be installed inline
+      # here while requirements-dev.txt declared a different stack entirely.
+      - name: Lint (ruff - syntax errors and the full F rule class)
+        run: ruff check --select E9,F .
 
       - name: Run unit tests
         run: |

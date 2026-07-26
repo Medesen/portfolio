@@ -12,16 +12,15 @@ pytest-mock>=3.11.0          # Mocking utilities
 pytest-asyncio>=0.21.0       # Async test support
 
 # Code Quality
-black>=23.7.0                # Code formatting
-flake8>=6.1.0                # Linting
-flake8-docstrings>=1.7.0     # Docstring linting
-flake8-bugbear>=23.7.0       # Additional bug checks
-isort>=5.12.0                # Import sorting
-mypy>=1.5.0                  # Static type checking
-
-# Type stubs for mypy
-types-requests>=2.31.0
-types-PyYAML>=6.0.12
+# ruff is the one tool this project actually uses. CI installs this file and
+# gates on it, so what is declared here and what is enforced are the same thing.
+# It replaces black, flake8 (with its bugbear and docstring plugins) and isort,
+# all of which were listed here but never configured or run.
+#
+# ruff does not type check, and mypy was in that same never-run group, so it is
+# dropped rather than left standing as a claim. Type checking is demonstrated in
+# end2end_churn, which has a mypy config and gates on it in CI.
+ruff>=0.6.0                  # Linting, import sorting and formatting
 
 # Documentation
 sphinx>=7.1.0                # Documentation generation
@@ -42,7 +41,7 @@ jupyterlab>=4.0.0            # Enhanced notebook interface
 nbconvert>=7.7.0             # Notebook conversion
 nbformat>=5.9.0              # Notebook format support
 
-# Analysis & visualization (moved out of runtime requirements.txt — nothing in
+# Analysis & visualization (moved out of runtime requirements.txt - nothing in
 # src/ imports these; they are for ad-hoc local analysis of evaluation outputs)
 scipy>=1.11.0                # Statistical tests
 matplotlib>=3.7.0            # Visualizations
@@ -74,17 +73,16 @@ jupyter>=1.0.0               # Analysis notebooks
 # Tool Configuration
 # ============================================================================
 #
-# Black (code formatter):
-#   black src/ main.py scripts/
+# ruff (linter and import sorter):
+#   ruff check --select E9,F .   # exactly what CI gates on: syntax errors and
+#                                # the full F class (undefined names, unused
+#                                # imports, f-string mistakes)
+#   ruff check .                 # the wider default rule set, advisory here
+#   ruff check --fix .           # apply the fixes ruff can make on its own
 #
-# Flake8 (linter):
-#   flake8 src/ main.py scripts/
-#
-# mypy (type checker):
-#   mypy src/ main.py --strict
-#
-# isort (import sorter):
-#   isort src/ main.py scripts/
+# ruff (formatter, the black replacement):
+#   ruff format --check .        # report what would change, changing nothing
+#   ruff format .                # apply it
 #
 # pytest (run tests):
 #   pytest tests/ -v --cov=src
@@ -96,23 +94,12 @@ jupyter>=1.0.0               # Analysis notebooks
 # Create .pre-commit-config.yaml:
 #
 # repos:
-#   - repo: https://github.com/psf/black
-#     rev: 23.7.0
+#   - repo: https://github.com/astral-sh/ruff-pre-commit
+#     rev: v0.6.9
 #     hooks:
-#       - id: black
-#   - repo: https://github.com/pycqa/flake8
-#     rev: 6.1.0
-#     hooks:
-#       - id: flake8
-#   - repo: https://github.com/pycqa/isort
-#     rev: 5.12.0
-#     hooks:
-#       - id: isort
-#   - repo: https://github.com/pre-commit/mirrors-mypy
-#     rev: v1.5.0
-#     hooks:
-#       - id: mypy
-#         additional_dependencies: [types-all]
+#       - id: ruff          # lint, and fix what can be fixed automatically
+#         args: [--fix]
+#       - id: ruff-format   # format, replacing the black hook
 #
 # Then run: pre-commit install
 #
