@@ -1,0 +1,55 @@
+# Keep the build context clean. The Dockerfile copies requirements.lock,
+# pyproject.toml, README.md, src/, data/ and tests/ explicitly; this file keeps
+# host clutter out of those copies.
+#
+# The entry that matters most is __pycache__, and the reason is not image size.
+# Cached bytecode stores the absolute path of the file it was compiled from, so
+# a .pyc built on the host and copied into the image makes anything that
+# resolves paths from the calling frame (hydra's config_path, pytest's rootdir
+# heuristics) look for a host path that cannot exist inside the container. The
+# symptom is a test that fails in Docker, passes in CI, and blames the wrong
+# thing.
+
+# Python bytecode and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Test and tool caches
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Version control
+.git/
+.gitignore
+.gitattributes
+
+# Generated results: mounted at runtime, never baked into the image
+outputs/
+
+# IDE and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Docker files themselves
+Dockerfile
+docker-compose.yml
+.dockerignore
