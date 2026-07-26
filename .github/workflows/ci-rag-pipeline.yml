@@ -56,4 +56,10 @@ jobs:
 
       - name: Run unit tests
         run: |
-          pytest tests/ -v
+          # Coverage floor: measured at 50% on 2026-07-26 (161 tests). Floor set
+          # 5 points below. This is the lowest floor in the portfolio and is set
+          # against a genuine 50%, not rounded up to look better: the suite
+          # concentrates on chunking, retrieval and evaluation correctness, while
+          # generation and CLI wiring are thinly covered. Here src/ IS the package
+          # root, so --cov=src is correct (unlike the src-layout projects).
+          pytest tests/ -v --cov=src --cov-fail-under=45 --cov-report=term

@@ -50,7 +50,13 @@ jobs:
 
       - name: Run tests (full suite; the neural models are CPU-sized and fast)
         run: |
-          pytest tests/ -q
+          # Coverage floor: measured at 60% on 2026-07-26 (154 tests, clean
+          # image, confirmed by two independent runs). Floor set 5 points below
+          # so a real regression fails the build while ordinary churn does not.
+          # Note --cov targets the package, not src/: this is a src-layout
+          # project installed into site-packages, so --cov=src would measure an
+          # unexecuted copy and report 0% with every statement missed.
+          pytest tests/ -q --cov=reclab --cov-fail-under=55 --cov-report=term
 
       # The committed reference tables under outputs/ are the canonical results the
       # README quotes; this asserts the prose still matches them (stdlib-only checker).

@@ -6,6 +6,8 @@
 #
 contourpy==1.3.3
     # via matplotlib
+coverage[toml]==7.15.2
+    # via pytest-cov
 cycler==0.12.1
     # via matplotlib
 fonttools==4.63.0
@@ -47,12 +49,18 @@ patsy==1.0.2
 pillow==12.3.0
     # via matplotlib
 pluggy==1.6.0
-    # via pytest
+    # via
+    #   pytest
+    #   pytest-cov
 pygments==2.20.0
     # via pytest
 pyparsing==3.3.2
     # via matplotlib
 pytest==9.1.1
+    # via
+    #   causal-uplift (pyproject.toml)
+    #   pytest-cov
+pytest-cov==7.1.0
     # via causal-uplift (pyproject.toml)
 python-dateutil==2.9.0.post0
     # via

@@ -47,4 +47,9 @@ jobs:
 
       - name: Run tests
         run: |
-          pytest tests/ -v
+          # Coverage floor: measured at 76% on 2026-07-26 (18 tests, clean image).
+          # Floor set 6 points below so a real regression fails the build while
+          # ordinary churn does not. Note --cov targets the package, not src/:
+          # this is a src-layout project installed into site-packages, so
+          # --cov=src would measure an unexecuted copy and report 0%.
+          pytest tests/ -v --cov=mlctl --cov-fail-under=70 --cov-report=term

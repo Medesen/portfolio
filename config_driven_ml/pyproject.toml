@@ -16,6 +16,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-cov>=5.0",  # CI enforces a coverage floor; see the workflow for the number
 ]
 
 [project.scripts]
