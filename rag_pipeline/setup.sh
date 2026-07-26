@@ -12,7 +12,7 @@ echo "This script will:"
 echo "  1. Build Docker containers"
 echo "  2. Start Ollama LLM service"
 echo "  3. Download Llama 3.2 model (~2GB)"
-echo "  4. Preprocess 420 documents"
+echo "  4. Preprocess 446 documents"
 echo "  5. Build vector index (3 chunking strategies)"
 echo ""
 echo "Estimated time: 5-10 minutes (depending on internet speed)"
@@ -50,7 +50,7 @@ echo ""
 
 # Step 4: Run preprocessing
 echo "================================================================================"
-echo "⚙️  Step 4/5: Preprocessing corpus (420 documents)..."
+echo "⚙️  Step 4/5: Preprocessing corpus (446 documents)..."
 echo "================================================================================"
 docker compose run --rm rag-pipeline preprocess
 echo "✅ Preprocessing complete"

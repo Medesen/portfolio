@@ -4,6 +4,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Dict, List, Any
 
+from .token_counter import TokenCounter
+
 
 class Chunk:
     """Represents a single chunk of text with metadata."""
@@ -49,17 +51,34 @@ class Chunk:
 
 
 class BaseChunker(ABC):
-    """Abstract base class for chunking strategies."""
-    
-    def __init__(self, config: Dict[str, Any] = None):
+    """
+    Abstract base class for chunking strategies.
+
+    Every strategy sizes its chunks in the embedding model's tokens, supplied by
+    a shared :class:`TokenCounter`. Sizes are meaningless without one: the same
+    number means something different in words, characters and tokens, and the
+    only unit that governs whether a chunk survives embedding intact is tokens.
+    """
+
+    def __init__(self, config: Dict[str, Any] = None, token_counter: TokenCounter = None):
         """
         Initialize chunker with configuration.
-        
+
         Args:
             config: Configuration dictionary for the chunker
+            token_counter: Counter defining the token units chunk sizes are in.
+                Required; passed in rather than constructed here so all
+                strategies in one indexing run share a single loaded tokeniser.
         """
         self.config = config or {}
-        
+        if token_counter is None:
+            raise ValueError(
+                f"{type(self).__name__} requires a TokenCounter: chunk sizes are "
+                "expressed in the embedding model's tokens, and without it the "
+                "configured size cannot be honoured."
+            )
+        self.token_counter = token_counter
+
     @abstractmethod
     def chunk_document(self, document: Dict[str, Any]) -> List[Chunk]:
         """

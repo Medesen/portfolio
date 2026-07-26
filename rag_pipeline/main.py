@@ -225,6 +225,7 @@ def cmd_query(args, config) -> None:
             model_name=model_name,
             device=device,
             batch_size=batch_size,
+            max_seq_length=config.get("embeddings.max_seq_length"),
             logger_name="query_embedder"
         )
         logger.debug("Embedder initialized successfully")
@@ -233,7 +234,8 @@ def cmd_query(args, config) -> None:
         logger.debug("Initializing vector store...")
         vector_store = VectorStore(
             persist_directory=vector_store_dir,
-            logger_name="query_vector_store"
+            logger_name="query_vector_store",
+            hnsw_ef_search=config.get("indexing.hnsw_ef_search"),
         )
         logger.debug("Vector store initialized successfully")
         
@@ -277,11 +279,11 @@ def cmd_query(args, config) -> None:
         )
         
         # Determine search mode
-        search_mode = args.search_mode or config.get("retrieval.search_mode", "hybrid")
+        search_mode = args.search_mode or config.get("retrieval.search_mode", "semantic")
         use_hybrid = search_mode in ("hybrid", "keyword")
         
         # Get strategy from args or config
-        strategy = args.strategy or config.get("retrieval.strategy", "fixed")
+        strategy = args.strategy or config.get("retrieval.strategy", "semantic")
         
         # Process query
         logger.debug(f"Processing query (mode={search_mode})...")
@@ -480,7 +482,8 @@ def cmd_evaluate(args, config) -> None:
         results = evaluator.run_evaluation(
             strategy=args.strategy,
             max_questions=args.max_questions,
-            judge_answers=False if args.no_judge else None
+            judge_answers=False if args.no_judge else None,
+            generate_answers=True if args.generate_answers else None
         )
         
         # Print summary
@@ -619,7 +622,7 @@ def main() -> None:
         choices=["semantic", "keyword", "hybrid"],
         dest="search_mode",
         default=None,
-        help="Search mode (default: from config, typically 'hybrid')",
+        help="Search mode (default: from config, currently 'semantic')",
     )
     query_parser.add_argument(
         "--alpha",
@@ -655,6 +658,15 @@ def main() -> None:
         "--no-judge",
         action="store_true",
         help="Skip LLM-based answer quality judging (faster)",
+    )
+    evaluate_parser.add_argument(
+        "--generate-answers",
+        action="store_true",
+        help=(
+            "Also synthesise an LLM answer per question. Off by default: the "
+            "published metrics are retrieval metrics, so generation adds minutes "
+            "per strategy without affecting any reported number."
+        ),
     )
     evaluate_parser.add_argument(
         "--output",

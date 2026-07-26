@@ -170,10 +170,16 @@ class LLMJudge:
             # Parse the response
             self.logger.debug("Parsing response...")
             score, explanation = self._parse_judgment(response_text)
-            
-            self.logger.info(f"✅ {criterion}: {score}/5")
+
+            if score is None:
+                self.logger.error(
+                    f"❌ Could not read a score for criterion '{criterion}'; "
+                    "excluding it from the averages"
+                )
+            else:
+                self.logger.info(f"✅ {criterion}: {score}/5")
             self.logger.debug(f"Explanation: {explanation[:200]}...")
-            
+
             return score, explanation
             
         except Exception as e:
@@ -346,17 +352,24 @@ Explanation: [Your critical reasoning in 2-3 sentences, focusing on what's missi
         
         return prompt
     
-    def _parse_judgment(self, response_text: str) -> tuple[float, str]:
+    def _parse_judgment(self, response_text: str) -> tuple[Optional[float], str]:
         """
         Parse LLM judgment response to extract score and explanation.
-        
+
         Tries multiple patterns to be robust to various LLM output formats.
-        
+
         Args:
             response_text: Raw LLM response
-            
+
         Returns:
-            Tuple of (score, explanation)
+            Tuple of (score, explanation). The score is None when no pattern
+            matched, which means the judge's output could not be read - not that
+            the answer was mediocre. Returning a neutral 3/5 there would invent
+            a measurement: it silently pulls every average toward the middle of
+            the scale, and worse, it is indistinguishable in the output from a
+            genuine 3/5. Callers already exclude None from their averages.
+            The explanation still carries the raw response, so a parse failure
+            remains diagnosable.
         """
         score = None
         parsing_log = []
@@ -414,11 +427,10 @@ Explanation: [Your critical reasoning in 2-3 sentences, focusing on what's missi
         for log_line in parsing_log:
             self.logger.debug(f"  {log_line}")
         
-        # Default if nothing found
+        # No pattern matched: report the failure rather than substituting a score
         if score is None:
             self.logger.warning("❌ Could not extract score from any pattern!")
             self.logger.warning(f"Response text: {response_text}")
-            score = 3.0
         else:
             # Clamp to 1-5 range
             score = max(1.0, min(5.0, score))
@@ -520,9 +532,23 @@ Explanation: [Your critical reasoning in 2-3 sentences, focusing on what's missi
                 summary[f"{criterion}_min"] = min(scores)
                 summary[f"{criterion}_max"] = max(scores)
         
-        # Overall average
-        avg_scores = [j.get("average_score", 0.0) for j in judgments]
-        summary["overall_mean"] = sum(avg_scores) / len(avg_scores) if avg_scores else 0.0
-        
+        # Overall average, over the questions that produced a score at all.
+        #
+        # `.get("average_score", 0.0)` did not do what it looks like it does:
+        # judge_answer always sets the key, using None when every criterion
+        # failed, so the 0.0 default never applied and sum() raised TypeError on
+        # the first such question. Defaulting to 0.0 would have been wrong even
+        # if it had worked - a question the judge could not score is missing
+        # data, not a zero - so failures are excluded, and counted separately so
+        # the exclusion is visible rather than silent.
+        avg_scores = [
+            s for s in (j.get("average_score") for j in judgments) if s is not None
+        ]
+        summary["overall_mean"] = (
+            sum(avg_scores) / len(avg_scores) if avg_scores else None
+        )
+        summary["questions_scored"] = len(avg_scores)
+        summary["questions_unscored"] = len(judgments) - len(avg_scores)
+
         return summary
 

@@ -69,14 +69,16 @@ class RAGEvaluator:
             embedder = Embedder(
                 model_name=model_name,
                 device=device,
-                batch_size=batch_size
+                batch_size=batch_size,
+                max_seq_length=config.get("embeddings.max_seq_length"),
             )
             
             # Initialize vector store with config values
             vector_store_dir = config.get_path("paths.vector_store_dir")
             vector_store = VectorStore(
                 persist_directory=vector_store_dir,
-                logger_name="evaluator_vector_store"
+                logger_name="evaluator_vector_store",
+                hnsw_ef_search=config.get("indexing.hnsw_ef_search"),
             )
             
             self.query_processor = QueryProcessor(config, embedder, vector_store)
@@ -107,23 +109,30 @@ class RAGEvaluator:
         self.top_k_values = config.get("evaluation.top_k_values", [5, 10, 20])
         self.strategies = config.get("evaluation.strategies", ["fixed", "semantic", "hierarchical"])
         self.judge_answers = config.get("evaluation.judge_answers", True)
-        
+        self.generate_answers = config.get("evaluation.generate_answers", False)
+
         self.logger.info("RAG evaluator initialized")
-    
+
     def run_evaluation(
         self,
         strategy: Optional[str] = None,
         max_questions: Optional[int] = None,
-        judge_answers: Optional[bool] = None
+        judge_answers: Optional[bool] = None,
+        generate_answers: Optional[bool] = None
     ) -> Dict[str, Any]:
         """
         Run complete evaluation pipeline.
-        
+
         Args:
             strategy: Specific strategy to evaluate (None for all)
             max_questions: Maximum questions to evaluate (None for all)
             judge_answers: Whether to judge answer quality (None uses config)
-            
+            generate_answers: Whether to synthesise an LLM answer per question
+                (None uses config). Off by default: the published metrics are
+                retrieval metrics, and with judging retired nothing scores the
+                generated text, so producing it costs ~95% of the runtime for
+                no measured output. Turn it on to inspect answers qualitatively.
+
         Returns:
             Complete evaluation results
         """
@@ -153,7 +162,7 @@ class RAGEvaluator:
             self.logger.info(f"{'=' * 70}")
             
             strategy_results = self._evaluate_strategy(
-                questions, strat, judge_answers
+                questions, strat, judge_answers, generate_answers
             )
             results_by_strategy[strat] = strategy_results
         
@@ -183,20 +192,32 @@ class RAGEvaluator:
         self,
         questions: List[TestQuestion],
         strategy: str,
-        judge_answers: Optional[bool] = None
+        judge_answers: Optional[bool] = None,
+        generate_answers: Optional[bool] = None
     ) -> Dict[str, Any]:
         """
         Evaluate a single strategy on all test questions.
-        
+
         Args:
             questions: List of test questions
             strategy: Strategy to evaluate
             judge_answers: Whether to judge answer quality
-            
+            generate_answers: Whether to synthesise an answer per question
+
         Returns:
             Strategy evaluation results
         """
         judge_answers = judge_answers if judge_answers is not None else self.judge_answers
+        generate_answers = (
+            generate_answers if generate_answers is not None else self.generate_answers
+        )
+        # Judging requires an answer to judge.
+        if judge_answers and not generate_answers:
+            self.logger.warning(
+                "judge_answers is on but generate_answers is off; enabling generation "
+                "so there is something to judge."
+            )
+            generate_answers = True
         
         per_question_results = []
         
@@ -208,7 +229,7 @@ class RAGEvaluator:
             
             try:
                 result = self._evaluate_single_question(
-                    question, strategy, judge_answers
+                    question, strategy, judge_answers, generate_answers
                 )
                 per_question_results.append(result)
                 
@@ -249,16 +270,18 @@ class RAGEvaluator:
         self,
         question: TestQuestion,
         strategy: str,
-        judge_answers: bool
+        judge_answers: bool,
+        generate_answers: bool = False
     ) -> Dict[str, Any]:
         """
         Evaluate a single question.
-        
+
         Args:
             question: Test question
             strategy: Strategy to use
             judge_answers: Whether to judge answer quality
-            
+            generate_answers: Whether to synthesise an answer for this question
+
         Returns:
             Question evaluation results
         """
@@ -308,8 +331,8 @@ class RAGEvaluator:
                 "time": retrieval_time
             }
             
-            # 3. Generate answer
-            if retrieved_chunks:
+            # 3. Generate answer (opt-in; see run_evaluation docstring)
+            if retrieved_chunks and generate_answers:
                 print("  → Generating answer...", flush=True)
                 generation_start = time.time()
                 answer_result = self.answer_generator.generate_answer(
@@ -359,7 +382,14 @@ class RAGEvaluator:
             else:
                 result["generation"] = None
                 result["judgment"] = None
-                self.logger.warning("No chunks retrieved, skipping generation")
+                if not retrieved_chunks:
+                    # A genuine retrieval failure: worth a warning.
+                    self.logger.warning("No chunks retrieved, skipping generation")
+                else:
+                    # The normal path: generation is opt-in and was not requested.
+                    self.logger.debug(
+                        "Answer generation disabled; retrieval metrics only"
+                    )
             
             result["success"] = True
             

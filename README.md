@@ -10,7 +10,7 @@ NB: This is a work in progress. Projects will be added gradually, but probably n
 
 **Status:** Complete  
 **Domain:** Technical documentation Q&A  
-**Key Findings:** Fixed chunking achieved the highest retrieval performance (Recall@10: 0.51, MRR: 0.51); a stepwise ablation of the query pipeline with bootstrap CIs showed LLM query rewriting significantly *hurt* ranking, so it now ships disabled by default  
+**Key Findings:** Semantic chunking achieved the highest retrieval performance (Recall@10: 0.76, MRR: 0.62); a stepwise ablation with bootstrap CIs found every elaboration on plain dense retrieval - BM25 fusion, cross-encoder reranking, LLM query rewriting - measuring negative on this corpus, so all three now ship disabled; successive audits found 24% of the evaluation's gold labels unmatchable, the vector search non-deterministic, and every chunk oversized for the embedder that indexed it, all fixed and documented  
 **Tech Stack:** ChromaDB, sentence-transformers, Ollama (Llama 3.2), Docker
 
 A retrieval-augmented generation system I built to compare chunking strategies for technical documentation Q&A. I implemented and evaluated three chunking approaches (fixed, semantic, hierarchical) using standard IR metrics across 35 test questions, then ablated the retrieval pipeline's components (BM25 fusion, cross-encoder reranking, LLM query rewriting) one step at a time with paired bootstrap confidence intervals. Everything runs locally in Docker with no API keys required.
@@ -18,7 +18,8 @@ A retrieval-augmented generation system I built to compare chunking strategies f
 **Highlights:**
 - Systematic evaluation comparing three chunking strategies
 - Component ablation with 95% bootstrap CIs, including an honest negative result that changed the shipped default
-- 35-question test set with IR metrics (Recall@k, MRR, NDCG)
+- 35-question test set with IR metrics (Recall@k, MRR, NDCG), with a data-integrity test asserting every gold label resolves to a real document
+- Measurement bugs found by audit and reported rather than quietly corrected: unmatchable gold labels that capped recall, and an approximate vector index that made runs disagree
 - Runs entirely locally using Ollama for LLM generation
 - ~10 minute setup time, fully reproducible
 
@@ -174,9 +175,9 @@ portfolio/
 │   │   ├── generation/        # LLM integration
 │   │   ├── evaluation/        # Metrics & analysis
 │   │   └── utils/             # Config, logging
-│   ├── tests/                  # 113 unit tests
+│   ├── tests/                  # 124 unit tests
 │   ├── data/
-│   │   ├── corpus/            # Scikit-learn docs (420 HTML documents, tracked)
+│   │   ├── corpus/            # Scikit-learn docs (446 HTML documents, tracked)
 │   │   └── evaluation/        # Test set (35 Q&A pairs, tracked)
 │   ├── config/
 │   │   └── config.yaml        # YAML configuration
@@ -278,11 +279,11 @@ Each project is self-contained with its own:
 
 This portfolio is actively expanding. Planned additions include:
 
-**LLM / AI / NLP:**
-- **PEFT fine-tuning** - QLoRA domain adaptation, LoRA adapters, zero-shot comparison
-- **LLM inference service** - FastAPI + vLLM, throughput/latency benchmarking, streaming
-- **Prompt engineering cookbook** - Maintainable prompts, guardrails, regression tests
-- **Classic NLP baselines** - TF-IDF, BiLSTM-CRF vs Transformers comparison
+**LLM / AI / NLP** (the current focus, in roughly this order):
+- **LLM-as-judge validation** - Can an automated judge stand in for human review, and at what cost? Agreement against human labels, position and verbosity and self-preference bias, and how many labels it takes before the judge's *ranking* of systems is stable
+- **Structured information extraction** - A fine-tuned encoder against a few-shot prompted LLM on long legal contracts. The headline is a learning curve: how many labelled examples before training beats prompting, and where the cost-per-document crossover falls. Staged to include annotation-guideline design and label-noise analysis, cross-lingual evaluation with tokeniser fertility as the explanation, and distillation/quantisation for CPU serving
+- **Deep-research agent** - A ReAct-style agent over a multi-hop corpus, measuring where autonomy beats a fixed workflow and where it is only overhead, plus how far a small local model carries a tool-calling loop before its reliability collapses
+- **Retriever fine-tuning** - Contrastive fine-tuning with mined hard negatives, on an expanded evaluation set. An enhancement to the existing RAG pipeline rather than a new project
 
 **Classic ML:**
 - **Tabular ML** - Feature engineering, experiment tracking, SHAP, model cards

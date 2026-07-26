@@ -35,6 +35,11 @@ services:
       - ./data/processed:/app/data/processed
       - ./data/state:/app/data/state
       - ./data/vector_store:/app/data/vector_store
+      # The evaluation directory holds the test set (read) and is where the
+      # evaluator and ablation script write their result artifacts. Without this
+      # mount those artifacts land inside the container and are lost on exit,
+      # so every evaluation run silently discarded its own output.
+      - ./data/evaluation:/app/data/evaluation
       - ./logs:/app/logs
       # Model cache must live at HF_HOME (set below): sentence-transformers 5.x
       # caches through huggingface_hub, not the legacy torch path. Without this
@@ -49,6 +54,39 @@ services:
 
     stdin_open: true
     tty: true
+
+  # Test runner: the runtime image plus pytest (Dockerfile stage `dev`).
+  #
+  # Separate from rag-pipeline for two reasons: the shipped runtime image stays
+  # lean (it installs only requirements.lock), and the unit suite mocks the LLM
+  # and reranker, so tests need no Ollama service. Source is mounted rather than
+  # baked so edits are picked up without a rebuild.
+  #
+  # Behind the `dev` profile so it never starts as part of `docker compose up`.
+  rag-pipeline-tests:
+    profiles: ["dev"]
+    build:
+      context: .
+      target: dev
+      args:
+        NB_USER: app
+        NB_UID: ${UID:-1000}
+        NB_GID: ${GID:-1000}
+    image: rag-pipeline-dev:latest
+
+    volumes:
+      - ./src:/app/src
+      - ./tests:/app/tests
+      - ./scripts:/app/scripts
+      - ./config:/app/config
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - huggingface-cache:/home/app/.cache/huggingface
+
+    environment:
+      - PYTHONUNBUFFERED=1
+      - HF_HOME=/home/app/.cache/huggingface
+      - TORCH_HOME=/home/app/.cache/torch
 
 volumes:
   huggingface-cache:

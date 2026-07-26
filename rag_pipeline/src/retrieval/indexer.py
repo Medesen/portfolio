@@ -8,7 +8,12 @@ from typing import Dict, List, Any, Optional
 
 from ..utils.config import Config
 from ..utils.logger import get_logger
-from ..chunking import FixedSizeChunker, SemanticChunker, HierarchicalChunker
+from ..chunking import (
+    FixedSizeChunker,
+    HierarchicalChunker,
+    SemanticChunker,
+    TokenCounter,
+)
 from .embedder import Embedder
 from .vector_store import VectorStore
 from .bm25_index import BM25Index
@@ -192,7 +197,11 @@ class Indexer:
         
         # Initialize components
         self.embedder = None  # Lazy initialization
-        self.vector_store = VectorStore(self.vector_store_dir, logger_name="vector_store")
+        self.vector_store = VectorStore(
+            self.vector_store_dir,
+            logger_name="vector_store",
+            hnsw_ef_search=config.get("indexing.hnsw_ef_search"),
+        )
         self.bm25_index = BM25Index(
             persist_directory=self.vector_store_dir / "bm25",
             logger_name="bm25_index"
@@ -205,40 +214,48 @@ class Indexer:
     def _initialize_chunkers(self) -> Dict[str, Any]:
         """Initialize chunking strategies based on config."""
         chunkers = {}
-        
+
         strategies_config = self.config.get("chunking.strategies", {})
-        
+
         if not strategies_config:
             self.logger.warning(
                 "No chunking strategies found in config at 'chunking.strategies'. "
                 "Indexing will not process any documents."
             )
             return chunkers
-        
+
+        # One counter shared by every strategy: chunk sizes are in the embedding
+        # model's tokens, and loading its tokeniser once keeps the three
+        # strategies measuring against the same ruler.
+        token_counter = TokenCounter(
+            model_name=self.config.get("embeddings.model", "all-MiniLM-L6-v2"),
+            max_seq_length=self.config.get("embeddings.max_seq_length", 256),
+        )
+
         # Fixed-size chunker
         fixed_config = strategies_config.get("fixed", {})
         if fixed_config.get("enabled", False):
-            chunkers["fixed"] = FixedSizeChunker(fixed_config)
+            chunkers["fixed"] = FixedSizeChunker(fixed_config, token_counter)
             self.logger.info("Fixed-size chunker enabled")
         elif "fixed" in strategies_config:
             self.logger.info("Fixed-size chunker configured but not enabled")
-        
+
         # Semantic chunker
         semantic_config = strategies_config.get("semantic", {})
         if semantic_config.get("enabled", False):
-            chunkers["semantic"] = SemanticChunker(semantic_config)
+            chunkers["semantic"] = SemanticChunker(semantic_config, token_counter)
             self.logger.info("Semantic chunker enabled")
         elif "semantic" in strategies_config:
             self.logger.info("Semantic chunker configured but not enabled")
-        
+
         # Hierarchical chunker
         hierarchical_config = strategies_config.get("hierarchical", {})
         if hierarchical_config.get("enabled", False):
-            chunkers["hierarchical"] = HierarchicalChunker(hierarchical_config)
+            chunkers["hierarchical"] = HierarchicalChunker(hierarchical_config, token_counter)
             self.logger.info("Hierarchical chunker enabled")
         elif "hierarchical" in strategies_config:
             self.logger.info("Hierarchical chunker configured but not enabled")
-        
+
         if not chunkers:
             self.logger.warning(
                 "No chunking strategies are enabled. "
@@ -258,6 +275,7 @@ class Indexer:
                 model_name=model_name,
                 device=device,
                 batch_size=batch_size,
+                max_seq_length=self.config.get("embeddings.max_seq_length"),
                 logger_name="embedder"
             )
         
@@ -381,6 +399,19 @@ class Indexer:
             f"✓ Strategy '{strategy_name}' indexed successfully "
             f"({num_added} chunks from {len(documents)} documents)"
         )
+
+        # ef_search is what makes retrieval exhaustive, and therefore
+        # reproducible, but only while it exceeds the collection. A collection
+        # that grows past it degrades to approximate search silently: results
+        # stay plausible and simply stop being stable between runs.
+        ef_search = self.config.get("indexing.hnsw_ef_search")
+        if ef_search is not None and num_added > ef_search:
+            self.logger.warning(
+                f"Collection '{strategy_name}' has {num_added} chunks, more than "
+                f"indexing.hnsw_ef_search ({ef_search}). Search is no longer "
+                "exhaustive and results may vary between runs. Raise "
+                "hnsw_ef_search above the collection size and re-index."
+            )
     
     def _load_documents(self) -> List[Dict]:
         """Load all processed documents."""

@@ -20,7 +20,7 @@ def test_config_loads_from_yaml():
     # Verify key settings are loaded
     assert config.get("embeddings.model") == "all-MiniLM-L6-v2"
     assert config.get("retrieval.top_k") == 20
-    assert config.get("chunking.strategies.fixed.chunk_size") == 512
+    assert config.get("chunking.strategies.fixed.chunk_size") == 256
 
 
 def test_config_path_resolution():
@@ -48,7 +48,7 @@ def test_config_nested_key_access():
     
     # Access nested keys (note: config structure is chunking.strategies.fixed)
     assert config.get("chunking.strategies.fixed.enabled") is True
-    assert config.get("chunking.strategies.semantic.max_chunk_size") == 1000
+    assert config.get("chunking.strategies.semantic.max_chunk_tokens") == 256
     assert config.get("generation.temperature") == 0.3
 
 
@@ -89,6 +89,36 @@ def test_load_config_rejects_out_of_range_value(tmp_path):
         load_config(_write_config(tmp_path, "retrieval:\n  top_k: -3\n"))
     with pytest.raises(ValueError, match="hybrid_alpha"):
         load_config(_write_config(tmp_path, "retrieval:\n  hybrid_alpha: 1.5\n"))
+
+
+def test_load_config_rejects_chunks_larger_than_the_embedder_window(tmp_path):
+    """
+    A chunk bigger than the embedder's window is silently truncated at embedding
+    time, so nothing downstream can report it. Validation is the only place the
+    mismatch can be caught, and this pipeline shipped with chunks roughly 2.4x
+    the window before it was.
+    """
+    for strategy, key in [
+        ("fixed", "chunk_size"),
+        ("semantic", "max_chunk_tokens"),
+        ("hierarchical", "max_chunk_tokens"),
+    ]:
+        with pytest.raises(ValueError, match="max_seq_length"):
+            load_config(_write_config(
+                tmp_path,
+                "embeddings:\n  max_seq_length: 256\n"
+                f"chunking:\n  strategies:\n    {strategy}:\n      {key}: 512\n",
+            ))
+
+
+def test_load_config_accepts_chunks_at_the_embedder_window(tmp_path):
+    """Exactly filling the window is fine; framing tokens are the chunker's job."""
+    config = load_config(_write_config(
+        tmp_path,
+        "embeddings:\n  max_seq_length: 256\n"
+        "chunking:\n  strategies:\n    fixed:\n      chunk_size: 256\n",
+    ))
+    assert config.get("chunking.strategies.fixed.chunk_size") == 256
 
 
 def test_shipped_config_passes_validation():

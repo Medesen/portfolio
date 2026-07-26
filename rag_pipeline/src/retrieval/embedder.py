@@ -1,49 +1,96 @@
 """Embedding generation using sentence-transformers."""
 
 from __future__ import annotations
-from typing import List, Union, Dict, Any
+from typing import List, Optional, Union, Dict, Any
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from ..utils.logger import get_logger
 
 
+def _architectural_ceiling(model: SentenceTransformer) -> Optional[int]:
+    """
+    Longest sequence the underlying transformer can physically accept.
+
+    This is the size of the model's positional embedding table: feed it more
+    tokens than that and there is no position vector to add, so it cannot run.
+    It is a hard architectural limit, distinct from the (usually lower) default
+    that sentence-transformers configures.
+
+    Returns None if the model does not expose the attribute, in which case the
+    caller skips the bounds check rather than guessing.
+    """
+    try:
+        return int(model[0].auto_model.config.max_position_embeddings)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return None
+
+
 class Embedder:
     """
     Wrapper for embedding generation using sentence-transformers.
-    
+
     Designed to be modular - changing the embedding model only requires
     updating the model_name parameter or swapping the underlying library.
     """
-    
+
     def __init__(
         self,
         model_name: str = "all-MiniLM-L6-v2",
         device: str = "cpu",
         batch_size: int = 32,
+        max_seq_length: Optional[int] = None,
         logger_name: str = "embedder"
     ):
         """
         Initialize embedder.
-        
+
         Args:
             model_name: Name of the sentence-transformer model
             device: Device to run on ('cpu' or 'cuda')
             batch_size: Batch size for encoding
+            max_seq_length: Maximum tokens per text. Anything past this is
+                discarded before embedding. None keeps the model's own default,
+                which for all-MiniLM-L6-v2 is 256 - half the 512 the architecture
+                allows. Set explicitly so the limit is visible in config rather
+                than inherited silently.
             logger_name: Logger name
         """
         self.model_name = model_name
         self.device = device
         self.batch_size = batch_size
         self.logger = get_logger(logger_name)
-        
+
         self.logger.info(f"Loading embedding model: {model_name}")
         self.model = SentenceTransformer(model_name, device=device)
         self.embedding_dim = self.model.get_sentence_embedding_dimension()
+
+        # Truncation is silent: sentence-transformers drops the overflow without
+        # warning, so an oversized chunk is embedded from its opening tokens
+        # alone and nothing downstream can tell. Making the limit explicit is
+        # what turns it from an invisible default into a stated choice.
+        default_seq_length = self.model.max_seq_length
+        if max_seq_length is not None:
+            ceiling = _architectural_ceiling(self.model)
+            if ceiling is not None and max_seq_length > ceiling:
+                raise ValueError(
+                    f"max_seq_length={max_seq_length} exceeds what {model_name} can "
+                    f"accept ({ceiling} tokens, the size of its positional embedding "
+                    f"table). Lower it, or switch to a longer-context model."
+                )
+            self.model.max_seq_length = max_seq_length
+        self.max_seq_length = self.model.max_seq_length
+
         self.logger.info(
-            f"Model loaded. Embedding dimension: {self.embedding_dim}, Device: {device}"
+            f"Model loaded. Embedding dimension: {self.embedding_dim}, "
+            f"Device: {device}, Max sequence length: {self.max_seq_length} tokens"
+            + (
+                f" (model default was {default_seq_length})"
+                if self.max_seq_length != default_seq_length
+                else ""
+            )
         )
-    
+
     def embed(
         self,
         texts: Union[str, List[str]],
@@ -125,6 +172,7 @@ class Embedder:
             "embedding_dim": self.embedding_dim,
             "device": self.device,
             "batch_size": self.batch_size,
+            "max_seq_length": self.max_seq_length,
         }
     
     @staticmethod

@@ -1,6 +1,8 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "created": "2025-10-20",
+  "revised": "2026-07-25",
+  "revision_note": "Gold doc IDs realigned to the processed corpus. Twelve IDs used an api__sklearn_X_Y form that the preprocessing pipeline never emits (it emits modules__generated__sklearn.X.Y); one ID (modules__scaling_strategies) referenced a page the corpus prune removes, and was dropped. See CHANGELOG Iteration 6.",
   "description": "Curated test set for RAG pipeline evaluation covering scikit-learn documentation",
   "total_questions": 35,
   "questions": [
@@ -8,7 +10,7 @@
       "id": "q001",
       "question": "What does StandardScaler do?",
       "expected_topics": ["preprocessing", "standardization", "StandardScaler", "mean", "variance"],
-      "relevant_doc_ids": ["modules__preprocessing", "api__sklearn_preprocessing_StandardScaler"],
+      "relevant_doc_ids": ["modules__preprocessing", "modules__generated__sklearn.preprocessing.StandardScaler"],
       "difficulty": "easy",
       "category": "factual"
     },
@@ -16,7 +18,7 @@
       "id": "q002",
       "question": "What is Principal Component Analysis (PCA)?",
       "expected_topics": ["PCA", "dimensionality reduction", "principal components", "variance"],
-      "relevant_doc_ids": ["modules__decomposition", "api__sklearn_decomposition_PCA"],
+      "relevant_doc_ids": ["modules__decomposition", "modules__generated__sklearn.decomposition.PCA"],
       "difficulty": "easy",
       "category": "factual"
     },
@@ -40,7 +42,7 @@
       "id": "q005",
       "question": "What is GridSearchCV used for?",
       "expected_topics": ["GridSearchCV", "hyperparameter tuning", "model selection", "cross-validation"],
-      "relevant_doc_ids": ["modules__grid_search", "api__sklearn_model_selection_GridSearchCV"],
+      "relevant_doc_ids": ["modules__grid_search", "modules__generated__sklearn.model_selection.GridSearchCV"],
       "difficulty": "easy",
       "category": "factual"
     },
@@ -56,7 +58,7 @@
       "id": "q007",
       "question": "What is a Pipeline in scikit-learn?",
       "expected_topics": ["Pipeline", "workflow", "estimator", "transformer", "chaining"],
-      "relevant_doc_ids": ["modules__compose", "api__sklearn_pipeline_Pipeline"],
+      "relevant_doc_ids": ["modules__compose", "modules__generated__sklearn.pipeline.Pipeline"],
       "difficulty": "easy",
       "category": "factual"
     },
@@ -80,7 +82,7 @@
       "id": "q010",
       "question": "What is the purpose of train_test_split?",
       "expected_topics": ["train_test_split", "model evaluation", "training set", "test set"],
-      "relevant_doc_ids": ["modules__cross_validation", "api__sklearn_model_selection_train_test_split"],
+      "relevant_doc_ids": ["modules__cross_validation", "modules__generated__sklearn.model_selection.train_test_split"],
       "difficulty": "easy",
       "category": "factual"
     },
@@ -88,7 +90,7 @@
       "id": "q011",
       "question": "How do I use StandardScaler to preprocess my data?",
       "expected_topics": ["StandardScaler", "fit", "transform", "preprocessing", "example"],
-      "relevant_doc_ids": ["modules__preprocessing", "api__sklearn_preprocessing_StandardScaler"],
+      "relevant_doc_ids": ["modules__preprocessing", "modules__generated__sklearn.preprocessing.StandardScaler"],
       "difficulty": "easy",
       "category": "how-to"
     },
@@ -96,7 +98,7 @@
       "id": "q012",
       "question": "How do I perform cross-validation on my model?",
       "expected_topics": ["cross_val_score", "cross-validation", "KFold", "example"],
-      "relevant_doc_ids": ["modules__cross_validation", "api__sklearn_model_selection_cross_val_score"],
+      "relevant_doc_ids": ["modules__cross_validation", "modules__generated__sklearn.model_selection.cross_val_score"],
       "difficulty": "easy",
       "category": "how-to"
     },
@@ -104,7 +106,7 @@
       "id": "q013",
       "question": "How do I use GridSearchCV to tune hyperparameters?",
       "expected_topics": ["GridSearchCV", "hyperparameter", "param_grid", "best_params", "example"],
-      "relevant_doc_ids": ["modules__grid_search", "api__sklearn_model_selection_GridSearchCV"],
+      "relevant_doc_ids": ["modules__grid_search", "modules__generated__sklearn.model_selection.GridSearchCV"],
       "difficulty": "medium",
       "category": "how-to"
     },
@@ -112,7 +114,7 @@
       "id": "q014",
       "question": "How do I handle missing values in my dataset?",
       "expected_topics": ["missing values", "SimpleImputer", "imputation", "NaN"],
-      "relevant_doc_ids": ["modules__impute", "api__sklearn_impute_SimpleImputer"],
+      "relevant_doc_ids": ["modules__impute", "modules__generated__sklearn.impute.SimpleImputer"],
       "difficulty": "medium",
       "category": "how-to"
     },
@@ -128,7 +130,7 @@
       "id": "q016",
       "question": "How do I create a Pipeline with preprocessing and a classifier?",
       "expected_topics": ["Pipeline", "make_pipeline", "preprocessing", "classifier", "example"],
-      "relevant_doc_ids": ["modules__compose", "api__sklearn_pipeline_Pipeline"],
+      "relevant_doc_ids": ["modules__compose", "modules__generated__sklearn.pipeline.Pipeline"],
       "difficulty": "medium",
       "category": "how-to"
     },
@@ -136,7 +138,7 @@
       "id": "q017",
       "question": "How do I apply PCA for dimensionality reduction?",
       "expected_topics": ["PCA", "fit_transform", "n_components", "dimensionality reduction"],
-      "relevant_doc_ids": ["modules__decomposition", "api__sklearn_decomposition_PCA"],
+      "relevant_doc_ids": ["modules__decomposition", "modules__generated__sklearn.decomposition.PCA"],
       "difficulty": "medium",
       "category": "how-to"
     },
@@ -144,7 +146,7 @@
       "id": "q018",
       "question": "How do I encode categorical variables?",
       "expected_topics": ["categorical", "OneHotEncoder", "LabelEncoder", "encoding"],
-      "relevant_doc_ids": ["modules__preprocessing", "api__sklearn_preprocessing_OneHotEncoder"],
+      "relevant_doc_ids": ["modules__preprocessing", "modules__generated__sklearn.preprocessing.OneHotEncoder"],
       "difficulty": "medium",
       "category": "how-to"
     },
@@ -160,7 +162,7 @@
       "id": "q020",
       "question": "How do I use ColumnTransformer for different preprocessing on different columns?",
       "expected_topics": ["ColumnTransformer", "preprocessing", "heterogeneous data"],
-      "relevant_doc_ids": ["modules__compose", "api__sklearn_compose_ColumnTransformer"],
+      "relevant_doc_ids": ["modules__compose", "modules__generated__sklearn.compose.ColumnTransformer"],
       "difficulty": "hard",
       "category": "how-to"
     },
@@ -176,7 +178,7 @@
       "id": "q022",
       "question": "When should I use StandardScaler vs RobustScaler?",
       "expected_topics": ["StandardScaler", "RobustScaler", "outliers", "scaling"],
-      "relevant_doc_ids": ["modules__preprocessing", "api__sklearn_preprocessing_RobustScaler"],
+      "relevant_doc_ids": ["modules__preprocessing", "modules__generated__sklearn.preprocessing.RobustScaler"],
       "difficulty": "medium",
       "category": "comparison"
     },
@@ -192,7 +194,7 @@
       "id": "q024",
       "question": "GridSearchCV vs RandomizedSearchCV: which should I use?",
       "expected_topics": ["GridSearchCV", "RandomizedSearchCV", "hyperparameter tuning", "efficiency"],
-      "relevant_doc_ids": ["modules__grid_search", "api__sklearn_model_selection_RandomizedSearchCV"],
+      "relevant_doc_ids": ["modules__grid_search", "modules__generated__sklearn.model_selection.RandomizedSearchCV"],
       "difficulty": "medium",
       "category": "comparison"
     },
@@ -224,7 +226,7 @@
       "id": "q028",
       "question": "Pipeline vs make_pipeline: what's the difference?",
       "expected_topics": ["Pipeline", "make_pipeline", "naming", "convenience"],
-      "relevant_doc_ids": ["modules__compose", "api__sklearn_pipeline_make_pipeline"],
+      "relevant_doc_ids": ["modules__compose", "modules__generated__sklearn.pipeline.make_pipeline"],
       "difficulty": "easy",
       "category": "comparison"
     },
@@ -280,7 +282,7 @@
       "id": "q035",
       "question": "Memory error when training on large dataset: how to fix?",
       "expected_topics": ["memory", "batch processing", "incremental learning", "partial_fit"],
-      "relevant_doc_ids": ["computing", "modules__scaling_strategies"],
+      "relevant_doc_ids": ["computing"],
       "difficulty": "hard",
       "category": "troubleshooting"
     }

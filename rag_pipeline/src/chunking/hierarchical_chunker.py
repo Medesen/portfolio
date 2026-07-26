@@ -5,26 +5,44 @@ import re
 from typing import Dict, List, Any, Optional, Tuple
 
 from .base_chunker import BaseChunker, Chunk
+from .token_counter import TokenCounter
 
 
 class HierarchicalChunker(BaseChunker):
     """
     Chunks documents based on their hierarchical structure (sections, subsections).
-    
+
     Uses the section headings extracted during preprocessing to create chunks
     that respect document structure, making them more semantically coherent.
+
+    Sizes are in the embedding model's tokens. Note that the size limit here is
+    a genuine limit, not advice: an earlier version split oversized sections on
+    blank lines, which the HTML parser strips during preprocessing, so sections
+    with no blank lines left were emitted whole however large they were. The
+    largest chunk in the corpus reached 12,943 tokens against a stated limit of
+    1000 words. Splitting now falls back to token boundaries when paragraph
+    boundaries are unavailable, so the limit always holds.
     """
-    
-    def __init__(self, config: Dict[str, Any] = None):
+
+    def __init__(self, config: Dict[str, Any] = None, token_counter: TokenCounter = None):
         """
         Initialize hierarchical chunker.
-        
+
         Args:
-            config: Configuration with 'max_chunk_size'
+            config: Configuration with 'max_chunk_tokens'
+            token_counter: Counter defining the token units
         """
-        super().__init__(config)
-        self.max_chunk_size = self.config.get("max_chunk_size", 1000)  # in words
-        
+        super().__init__(config, token_counter)
+        self.max_chunk_tokens = self.config.get("max_chunk_tokens", 256)
+
+        self.content_size = self.token_counter.content_capacity(self.max_chunk_tokens)
+        if self.content_size < 1:
+            raise ValueError(
+                f"max_chunk_tokens={self.max_chunk_tokens} leaves no room for text "
+                f"once the tokeniser's {self.token_counter.special_tokens} framing "
+                "tokens are accounted for"
+            )
+
     def get_strategy_name(self) -> str:
         """Get strategy name."""
         return "hierarchical"
@@ -59,9 +77,9 @@ class HierarchicalChunker(BaseChunker):
         
         for section_heading, section_content in section_chunks:
             # If section is small enough, keep it as one chunk
-            word_count = len(section_content.split())
-            
-            if word_count <= self.max_chunk_size:
+            token_count = self.token_counter.count(section_content)
+
+            if token_count <= self.content_size:
                 chunk = self._create_chunk_object(
                     section_content,
                     doc_id,
@@ -142,102 +160,111 @@ class HierarchicalChunker(BaseChunker):
     ) -> List[Chunk]:
         """
         Split a large section into smaller chunks.
-        
+
         Args:
             section_content: Content of the section
             doc_id: Document ID
             start_index: Starting chunk index
             document: Original document
             section_heading: The section heading
-            
+
         Returns:
             List of chunks
         """
-        # Split by paragraphs first
-        paragraphs = re.split(r'\n\s*\n', section_content)
-        paragraphs = [p.strip() for p in paragraphs if p.strip()]
-        
-        chunks = []
-        current_paragraphs = []
-        current_word_count = 0
-        chunk_index = start_index
-        
-        for para in paragraphs:
-            para_words = len(para.split())
-            
-            # If adding this would exceed max, finalize current chunk
-            if current_word_count + para_words > self.max_chunk_size and current_paragraphs:
-                chunk_text = "\n\n".join(current_paragraphs)
-                chunk = self._create_chunk_object(
-                    chunk_text, doc_id, chunk_index, document, section_heading
-                )
-                chunks.append(chunk)
-                
-                current_paragraphs = []
-                current_word_count = 0
-                chunk_index += 1
-            
-            current_paragraphs.append(para)
-            current_word_count += para_words
-        
-        # Add final chunk
-        if current_paragraphs:
-            chunk_text = "\n\n".join(current_paragraphs)
-            chunk = self._create_chunk_object(
-                chunk_text, doc_id, chunk_index, document, section_heading
-            )
-            chunks.append(chunk)
-        
-        return chunks
-    
+        return self._pack_paragraphs(
+            section_content, doc_id, start_index, document, section_heading
+        )
+
     def _chunk_by_paragraphs(
         self, content: str, doc_id: str, document: Dict[str, Any]
     ) -> List[Chunk]:
         """
         Fallback to paragraph-based chunking when no sections available.
-        
+
         Args:
             content: Document content
             doc_id: Document ID
             document: Original document
-            
+
         Returns:
             List of chunks
         """
-        paragraphs = re.split(r'\n\s*\n', content)
+        return self._pack_paragraphs(content, doc_id, 0, document, None)
+
+    def _pack_paragraphs(
+        self,
+        text: str,
+        doc_id: str,
+        start_index: int,
+        document: Dict[str, Any],
+        section_heading: Optional[str],
+    ) -> List[Chunk]:
+        """
+        Group paragraphs into chunks that stay within the token budget.
+
+        Paragraph boundaries are preferred because they preserve readable units,
+        but they are not always available: preprocessing flattens the HTML and
+        strips blank lines, so a section can arrive as one unbroken block. Any
+        paragraph that alone exceeds the budget is therefore cut on token
+        boundaries, which is what makes the limit unconditional.
+
+        Args:
+            text: Text to divide
+            doc_id: Document ID
+            start_index: Chunk index to start numbering from
+            document: Original document
+            section_heading: Heading to record on each chunk, or None
+
+        Returns:
+            List of chunks, none exceeding the budget
+        """
+        paragraphs = re.split(r'\n\s*\n', text)
         paragraphs = [p.strip() for p in paragraphs if p.strip()]
-        
-        chunks = []
-        current_paragraphs = []
-        current_word_count = 0
-        chunk_index = 0
-        
-        for para in paragraphs:
-            para_words = len(para.split())
-            
-            if current_word_count + para_words > self.max_chunk_size and current_paragraphs:
-                chunk_text = "\n\n".join(current_paragraphs)
-                chunk = self._create_chunk_object(
-                    chunk_text, doc_id, chunk_index, document, None
+        if not paragraphs:
+            return []
+
+        counts = self.token_counter.count_batch(paragraphs)
+        if any(n > self.content_size for n in counts):
+            paragraphs = [
+                piece
+                for para, n in zip(paragraphs, counts)
+                for piece in (
+                    [para]
+                    if n <= self.content_size
+                    else self.token_counter.split_to_budget(para, budget=self.content_size)
                 )
-                chunks.append(chunk)
-                
+            ]
+            counts = self.token_counter.count_batch(paragraphs)
+
+        chunks = []
+        current_paragraphs: List[str] = []
+        current_token_count = 0
+        chunk_index = start_index
+
+        for para, tokens in zip(paragraphs, counts):
+            # If adding this would exceed the budget, finalize current chunk
+            if current_token_count + tokens > self.content_size and current_paragraphs:
+                chunks.append(self._create_chunk_object(
+                    "\n\n".join(current_paragraphs), doc_id, chunk_index,
+                    document, section_heading
+                ))
                 current_paragraphs = []
-                current_word_count = 0
+                current_token_count = 0
                 chunk_index += 1
-            
+
             current_paragraphs.append(para)
-            current_word_count += para_words
-        
+            current_token_count += tokens
+
+        # Add final chunk
         if current_paragraphs:
-            chunk_text = "\n\n".join(current_paragraphs)
-            chunk = self._create_chunk_object(
-                chunk_text, doc_id, chunk_index, document, None
-            )
-            chunks.append(chunk)
-        
+            chunks.append(self._create_chunk_object(
+                "\n\n".join(current_paragraphs), doc_id, chunk_index,
+                document, section_heading
+            ))
+
         return chunks
-    
+
+
     def _create_chunk_object(
         self,
         chunk_text: str,
@@ -249,7 +276,8 @@ class HierarchicalChunker(BaseChunker):
         """Create a Chunk object with metadata."""
         base_metadata = self._extract_metadata(document)
         base_metadata.update({
-            "max_chunk_size": self.max_chunk_size,
+            "max_chunk_tokens": self.max_chunk_tokens,
+            "token_count": self.token_counter.count(chunk_text),
             "word_count": len(chunk_text.split()),
             "char_count": len(chunk_text),
             "section_heading": section_heading,

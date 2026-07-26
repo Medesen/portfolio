@@ -19,8 +19,8 @@ _ALLOWED_KEYS: Dict[str, set] = {
     "preprocessing": {"input_name", "force_reprocess"},
     "logging": {"level", "format", "console_output", "file_output"},
     "chunking": {"strategies"},
-    "embeddings": {"model", "batch_size", "device"},
-    "indexing": {"force_reindex"},
+    "embeddings": {"model", "batch_size", "device", "max_seq_length"},
+    "indexing": {"force_reindex", "hnsw_ef_search"},
     "retrieval": {
         "vector_db", "top_k", "min_similarity", "strategy", "result_format",
         "search_mode", "hybrid_alpha", "rrf_k", "overfetch_factor", "max_query_length",
@@ -33,19 +33,28 @@ _ALLOWED_KEYS: Dict[str, set] = {
     },
     "evaluation": {
         "test_set_path", "results_dir", "strategies", "top_k_values",
-        "judge_answers", "judge_criteria",
+        "generate_answers", "judge_answers", "judge_criteria",
     },
 }
 
 _CHUNKING_STRATEGY_KEYS: Dict[str, set] = {
     "fixed": {"enabled", "chunk_size", "overlap"},
-    "semantic": {"enabled", "max_chunk_size", "method"},
-    "hierarchical": {"enabled", "max_chunk_size"},
+    "semantic": {"enabled", "max_chunk_tokens", "method"},
+    "hierarchical": {"enabled", "max_chunk_tokens"},
+}
+
+#: Chunk-size key per strategy. Every one is in embedding-model tokens, and none
+#: may exceed the embedder's window, or the excess is discarded before embedding.
+_CHUNK_SIZE_KEYS = {
+    "fixed": "chunk_size",
+    "semantic": "max_chunk_tokens",
+    "hierarchical": "max_chunk_tokens",
 }
 
 #: (dotted key, checker, human-readable requirement)
 _VALUE_CHECKS = [
     ("embeddings.batch_size", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
+    ("embeddings.max_seq_length", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
     ("retrieval.top_k", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
     ("retrieval.rrf_k", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
     ("retrieval.overfetch_factor", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
@@ -53,6 +62,7 @@ _VALUE_CHECKS = [
     ("retrieval.min_similarity", lambda v: isinstance(v, (int, float)) and 0.0 <= v <= 1.0, "a number in [0, 1]"),
     ("retrieval.search_mode", lambda v: v in ("semantic", "keyword", "hybrid"), "one of: semantic, keyword, hybrid"),
     ("retrieval.strategy", lambda v: v in ("fixed", "semantic", "hierarchical"), "one of: fixed, semantic, hierarchical"),
+    ("indexing.hnsw_ef_search", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
     ("reranking.overfetch_k", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
     ("reranking.final_top_k", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
     ("reranking.batch_size", lambda v: isinstance(v, int) and v >= 1, "a positive integer"),
@@ -125,6 +135,37 @@ def validate_config(config_dict: Any) -> None:
         value = _dotted_get(config_dict, dotted)
         if value is not None and not ok(value):
             raise ValueError(f"Config {dotted} must be {requirement}, got {value!r}")
+
+    _validate_chunks_fit_embedder(config_dict, strategies)
+
+
+def _validate_chunks_fit_embedder(config_dict: Dict[str, Any], strategies: Any) -> None:
+    """
+    Reject chunk sizes larger than the embedder's window.
+
+    A chunk bigger than the window is not an error anything else would report:
+    sentence-transformers truncates silently, so the excess is dropped before
+    embedding and the only symptom is quietly worse retrieval. This pipeline
+    shipped for several versions with chunks roughly 2.4x the window for exactly
+    that reason, which is why the relationship is enforced here rather than
+    left as a note in the config file.
+    """
+    window = _dotted_get(config_dict, "embeddings.max_seq_length")
+    if window is None or not isinstance(strategies, dict):
+        return
+
+    for name, strat_cfg in strategies.items():
+        if not isinstance(strat_cfg, dict):
+            continue
+        key = _CHUNK_SIZE_KEYS.get(name)
+        size = strat_cfg.get(key) if key else None
+        if isinstance(size, int) and size > window:
+            raise ValueError(
+                f"Config chunking.strategies.{name}.{key} is {size} tokens, larger "
+                f"than embeddings.max_seq_length ({window}). The embedder would "
+                f"discard the excess without warning. Lower {key}, or raise "
+                "max_seq_length if the model supports it."
+            )
 
 
 class Config:

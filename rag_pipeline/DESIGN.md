@@ -1,6 +1,6 @@
 # Design Principles & Trade-offs
 
-**Version:** 1.3  
+**Version:** 1.6.0  
 **Last Updated:** July 2026
 
 This document explains the design philosophy behind the RAG Pipeline, key architectural decisions, and trade-offs made throughout development.
@@ -164,8 +164,9 @@ def process_query(
 
 **Implementation:**
 - Google-style docstrings for all classes/functions
-- README for quick start
-- Iteration summaries for detailed implementation
+- README for quick start and headline results
+- `docs/EVALUATION.md` for evaluation method and full results
+- `docs/OPERATIONS.md` for commands, configuration and troubleshooting
 - Architecture and design docs
 
 **Example:**
@@ -250,10 +251,10 @@ except Exception as e:
 | **Vector DB** | Pinecone, Weaviate, Qdrant, FAISS | ChromaDB | Local, persistent, good for MVP. No API keys needed. |
 | **Embeddings** | OpenAI, Cohere, custom models | sentence-transformers | Free, local, industry standard. Easy model swapping. |
 | **LLM** | OpenAI, Anthropic, Cohere | Ollama + Llama 3.2 | Free, local, no API keys. Reproducible for reviewers. |
-| **Chunking** | Just one strategy | Three strategies | Enables empirical comparison. Shows understanding of trade-offs. |
-| **Hybrid Search** | Semantic only | BM25 + semantic with RRF | Combines precision of keywords with semantic understanding. |
-| **Query Enhancement** | None | LLM-based rewriting with caching | Improves retrieval quality; caching avoids repeated LLM calls. |
-| **Reranking** | None | Cross-encoder (ms-marco-MiniLM) | Higher precision; lazy-loaded to minimize startup overhead. |
+| **Chunking** | Just one strategy | Three strategies, sized in embedder tokens | Enables empirical comparison. Sizes counted with the embedding model's tokeniser so a configured size is the size actually embedded. |
+| **Hybrid Search** | Semantic only | BM25 + semantic with RRF, implemented but off by default | Built to combine keyword precision with semantic understanding; measured negative on this corpus, so not enabled (see CHANGELOG 1.6.0). |
+| **Query Enhancement** | None | LLM-based rewriting with caching, implemented but off by default | Built to improve retrieval quality; measured negative, so not enabled (CHANGELOG 1.4.0). |
+| **Reranking** | None | Cross-encoder (ms-marco-MiniLM), implemented but off by default | Built for higher precision, lazy-loaded; no measured benefit here, so not enabled (CHANGELOG 1.6.0). |
 | **Config** | JSON, TOML, environment variables | YAML | Human-readable, supports comments, widely used. |
 | **State** | Database, Redis, nothing | JSON files | Simple, transparent, easy to inspect and debug. |
 | **Deployment** | Kubernetes, serverless, manual | Docker Compose | Appropriate for portfolio. Multi-container support. |
@@ -376,49 +377,27 @@ This is what separates a basic portfolio project from a more thorough one.
 
 ### 4. Manual Testing vs Unit Tests
 
-**Chosen: Manual end-to-end testing + systematic evaluation metrics**
+**Chosen: Systematic evaluation as primary validation, plus a focused unit suite**
 
-**Pros (current approach):**
-- Faster to implement for MVP
-- Real-world validation
-- Evaluation framework provides comprehensive validation
-- End-to-end confidence
+**Reasoning:** For a RAG system, a systematic retrieval evaluation (35 test
+questions scored with Recall@k, MRR, NDCG) is more informative than chasing a
+unit-test coverage percentage: it measures what actually matters, end to end.
+The priority was therefore the evaluation framework first, rather than
+exhaustive `pytest` coverage of every function.
 
-**Cons (current approach):**
-- No automated regression testing
-- Harder to catch edge cases
-- No CI/CD integration
-- Less professional appearance
+**Alternative considered:** comprehensive unit-test coverage from the outset.
+It catches edge cases earlier and integrates cleanly with CI, but is
+time-consuming for an MVP, mocking LLM calls well is fiddly, and it still would
+not substitute for end-to-end retrieval evaluation.
 
-**Alternative: Comprehensive pytest coverage**
-
-**Pros:**
-- Automated regression detection
-- Catch edge cases early
-- CI/CD integration
-- More professional
-
-**Cons:**
-- Time-consuming for MVP
-- Still need end-to-end testing
-- Mocking LLMs is tricky
-- May not find integration issues
-
-**Justification:** For a portfolio project with limited time, demonstrating the system works end-to-end is more important than having 80% test coverage. The evaluation framework with 35 test questions provides systematic validation that's more relevant for RAG systems.
-
-**Compromise:** Add 5-10 representative unit tests to show understanding of testing patterns:
-- Config loading and path resolution
-- Chunking strategies with known inputs
-- Metric calculations (Recall@k, MRR with known data)
-- Prompt building
-
-**Outcome (update):** the compromise outgrew the original decision — the project
-now has a 101-test unit suite (LLM calls mocked) that runs in a path-filtered
-GitHub Actions workflow on every push, installing from the pinned
-`requirements.lock`. The "manual testing only" choice above is superseded; the
-evaluation framework remains the primary end-to-end validation.
-
-This demonstrates testing ability without being exhaustive.
+**Where it landed:** the project pairs the evaluation framework with a focused
+124-test unit suite (LLM calls mocked) covering config loading, chunking,
+metric calculations, hybrid search, query rewriting, reranking, and test-set
+validation (including the guard that every gold document ID resolves). The suite
+runs in a path-filtered GitHub Actions workflow on every push, installing from
+the pinned `requirements.lock`. The evaluation framework remains the primary
+end-to-end validation; the unit tests demonstrate testing ability without
+aiming for exhaustive coverage.
 
 ---
 
@@ -500,7 +479,7 @@ This demonstrates testing ability without being exhaustive.
 - Graceful fallback if reranking fails
 
 **Cons:**
-- Added latency (~100-200ms)
+- Added latency (~2s per query on CPU)
 - Additional model to load/maintain
 - Increased memory usage
 - More complex pipeline
@@ -517,7 +496,7 @@ This demonstrates testing ability without being exhaustive.
 - Bi-encoder similarity may not reflect true relevance
 - Misses opportunity for quality improvement
 
-**Justification:** For RAG systems, the quality of top retrieved documents directly impacts answer quality. The cross-encoder's ~100ms latency is acceptable for the precision improvement, especially since the LLM generation step takes 2-3 seconds anyway.
+**Justification:** For RAG systems, the quality of top retrieved documents directly impacts answer quality, and the cross-encoder's CPU latency is comparable to the 2-3 second LLM generation step. That was the reasoning at the time, and the retrieval ablation did not support it. On the current benchmark reranking's measured effect is −0.012 MRR [−0.110, +0.086] and −0.012 NDCG@10 [−0.060, +0.037]: not a demonstrated harm, since both intervals span zero, but no demonstrated benefit either, for about a second per query. The cumulative comparison is what settled it: the hybrid-plus-reranking path loses 0.052 Recall@10 against plain dense retrieval, with an interval that does exclude zero. **Reranking is therefore disabled by default as of 1.6.0.** It stays implemented, tested and measured, because "we built it and turned it off with a number attached" is a more useful thing to show than either keeping it on unexamined or never building it. See [docs/EVALUATION.md](docs/EVALUATION.md#component-ablation) and CHANGELOG 1.6.0.
 
 ---
 
@@ -592,13 +571,21 @@ This adds ~1-2 seconds of startup overhead per query. For production deployments
    - Integration tests
    - Performance/load tests
    - Deployment pipelines
-   - (Unit tests and GitHub Actions CI are already in place — 111 tests run on
+   - (Unit tests and GitHub Actions CI are already in place: 161 tests run on
      every push from the pinned lock file)
 
 5. **Error Recovery**
    - Retry logic with exponential backoff
    - Circuit breakers for external services
    - Dead letter queues for failed operations
+
+6. **A user interface**
+   - The project is CLI-only. A small Streamlit or FastAPI front end would make it
+     demonstrable to a non-technical reader without changing anything below it, since
+     retrieval and generation are already behind clean interfaces.
+   - Deliberately not built: it would add surface area without testing any idea the
+     evaluation does not already test, and this project's argument is about measurement
+     rather than presentation.
 
 6. **Performance Optimization**
    - Async query processing
@@ -677,10 +664,14 @@ Most portfolio RAG projects show:
 This project shows:
 - Implementation (iterations 1-4)
 - Quantitative evaluation (iteration 5)
-- Evidence-based conclusion: Fixed chunking wins
-- Quantitative comparison across 35 test questions — isolating chunking under
+- Evidence-based conclusion: semantic chunking wins, and every retrieval
+  elaboration layered on top of dense search measured negative
+- Quantitative comparison across 35 test questions, isolating chunking under
   semantic-only retrieval (no hybrid/rewriting/reranking), with small
   between-strategy gaps read as directional rather than significance-tested
+- Evidence that changed a previous conclusion: fixed chunking led this
+  comparison until chunk sizes were counted in the embedder's tokens rather
+  than approximated in words (CHANGELOG 1.6.0)
 
 **This demonstrates:**
 - Scientific thinking
@@ -716,4 +707,6 @@ This project follows the principle: "Sound engineering practices within portfoli
 
 **For implementation details:** See [ARCHITECTURE.md](ARCHITECTURE.md)  
 **For quick start:** See [README.md](README.md)  
+**For evaluation method and full results:** See [docs/EVALUATION.md](docs/EVALUATION.md)  
+**For commands, configuration and troubleshooting:** See [docs/OPERATIONS.md](docs/OPERATIONS.md)  
 **For iteration details:** See [CHANGELOG.md](CHANGELOG.md)

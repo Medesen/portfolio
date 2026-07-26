@@ -23,62 +23,127 @@ logging:
   file_output: true
 
 # Chunking Configuration (Iteration 2)
+#
+# All sizes are in embedding-model tokens, counted with that model's own
+# tokeniser, and none may exceed embeddings.max_seq_length below - a chunk
+# larger than the embedder's window has its tail discarded before embedding,
+# silently. Config validation enforces that relationship.
+#
+# 256 is therefore not a tuned value: it is the window of the configured model.
+# Sizing chunks to the embedder rather than tuning them against the benchmark
+# is what keeps the chunking comparison a measurement rather than a search.
 chunking:
   strategies:
     fixed:
       enabled: true
-      chunk_size: 512  # in tokens (~384 words)
-      overlap: 50  # in tokens (~38 words)
+      chunk_size: 256  # in tokens, including the tokeniser's framing tokens
+      overlap: 25  # in tokens, repeated between neighbouring chunks
     semantic:
       enabled: true
-      max_chunk_size: 1000  # in words
+      max_chunk_tokens: 256
       method: "sentence"  # "sentence" or "paragraph"
     hierarchical:
       enabled: true
-      max_chunk_size: 1000  # in words
+      max_chunk_tokens: 256
 
 # Embedding Configuration (Iteration 2)
 embeddings:
   model: "all-MiniLM-L6-v2"  # sentence-transformers model
   batch_size: 32
   device: "cpu"  # or "cuda" if GPU available
-  
+
+  # Tokens per text seen by the embedder; anything beyond is discarded silently.
+  # Stated here rather than left to the model's own default (256 for
+  # all-MiniLM-L6-v2), which is half the 512 its architecture allows and less
+  # than the chunks this pipeline produces. Raising it requires a re-index,
+  # since it changes every stored vector.
+  max_seq_length: 256
+
 # Indexing Configuration (Iteration 2)
 indexing:
   force_reindex: false  # Set to true to force re-indexing
+
+  # HNSW search breadth, applied when a collection is created.
+  #
+  # ChromaDB's HNSW is an approximate index. Its default ef_search of 100 left
+  # the tail of the ranking dependent on the graph's internal state, and because
+  # every collection here exceeds ChromaDB's sync_threshold of 1,000 vectors,
+  # that state changes as the index re-syncs. Identical evaluation runs
+  # disagreed on borderline results (Recall@10 varied by 0.03 on the fixed
+  # strategy). Setting this above the largest collection makes the search
+  # exhaustive and the published metrics reproducible; at this corpus size the
+  # extra cost is negligible. Changing it requires a re-index, because ChromaDB
+  # fixes the value at collection creation.
+  #
+  # This must stay above the largest collection, currently 4,667 chunks
+  # (hierarchical). It is a ceiling that has to move when chunk counts grow:
+  # sizing chunks to the embedder in 1.6.0 tripled them, and 2,000 silently
+  # stopped being exhaustive. Indexing logs a warning if a collection outgrows
+  # it, rather than leaving the loss of determinism to be rediscovered.
+  hnsw_ef_search: 6000
 
 # Retrieval Configuration (Iteration 3)
 retrieval:
   vector_db: "chroma"
   top_k: 20  # Default number of results to return
   min_similarity: 0.0  # Minimum similarity score (0-1)
-  strategy: "fixed"  # Default strategy: "fixed", "semantic", or "hierarchical"
+  # Chunking strategy queried by default. Semantic leads the comparison on all
+  # five metrics since chunks were sized to the embedder in 1.6.0; before that
+  # fixed led, for reasons the README explains. Note this is selection on the
+  # same 35 questions the comparison reports, with no separate validation set,
+  # so read it as "the best of three measured here", not as a tuned optimum.
+  strategy: "semantic"  # "fixed", "semantic", or "hierarchical"
   result_format: "detailed"  # "detailed" or "compact"
   
   # Hybrid search settings (BM25 + Semantic with RRF)
-  search_mode: "hybrid"  # "semantic", "keyword", or "hybrid"
+  #
+  # Set to plain semantic since the 1.6.0 ablation. Once chunks were sized to
+  # the embedder, adding BM25 fusion and cross-encoder reranking made retrieval
+  # measurably worse, not better: the hybrid+rerank path lost 0.052 Recall@10
+  # against dense alone (95% CI [-0.105, -0.010], excludes zero) and cost about
+  # a second per query instead of a hundredth of one. Both components remain
+  # implemented, tested and in the published ablation; they are simply not on by
+  # default, because on this corpus they do not earn their place.
+  search_mode: "semantic"  # "semantic", "keyword", or "hybrid"
   hybrid_alpha: 0.7  # Weight for semantic search (0.0-1.0). 0.7 = 70% semantic, 30% keyword
   rrf_k: 60  # RRF constant. Higher = less emphasis on top ranks
   overfetch_factor: 3  # Retrieve this many times top_k before fusion
 
 # Query Rewriting Configuration
-# Disabled by default since the 2026-07 retrieval ablation: rewriting
-# significantly hurt ranking on the 35-question benchmark (ΔMRR −0.27 vs the
-# hybrid+rerank path, 95% CI excludes zero) and added ~1s latency per query.
+# Disabled by default since the 2026-07 retrieval ablation, where it was the
+# largest single loss in the ladder and the one that first showed a 95% interval
+# clear of zero. On the current index it costs ΔMRR -0.070 on top of the
+# rerank path and roughly 1.3s per query; with chunks sized to the embedder the
+# interval now spans zero, so the claim has softened from "harmful" to "no
+# evidence it helps, at real cost".
 # See scripts/ablation_eval.py and the README's ablation table.
 query_rewriting:
-  enabled: false  # Enable LLM-based query rewriting (measured harmful on this corpus)
-  temperature: 0.3  # Low temperature for deterministic rewrites
+  enabled: false  # Enable LLM-based query rewriting (no measured benefit here)
+  # Greedy decoding. This was 0.3 and commented "for deterministic rewrites",
+  # which it was not: repeated ablation runs disagreed by up to 0.08 MRR on this
+  # arm alone, comparable to the effect being measured. Rewriting is a
+  # deterministic-by-intent transformation of the query, so sampling bought
+  # nothing and cost reproducibility.
+  temperature: 0.0
   max_tokens: 100  # Maximum tokens for rewritten query
   timeout: 30  # Timeout for rewrite LLM call (seconds)
   cache_size: 128  # Maximum number of cached query rewrites
 
 # Reranking Configuration
-# Cross-encoder reranking improves retrieval quality by jointly scoring
-# query-document pairs. Over-fetches documents, reranks, returns top results.
+# Cross-encoder reranking rescores query-document pairs jointly, rather than
+# comparing two independently-made vectors. It over-fetches documents, reranks
+# them, and returns the top results.
+#
+# Disabled by default since the 1.6.0 ablation. On this corpus it moved every
+# metric slightly the wrong way (ΔRecall@10 -0.029, ΔMRR -0.012, ΔNDCG@10
+# -0.012, all intervals spanning zero) for roughly a second of extra latency per
+# query. That it does not help here is not a claim that reranking does not work:
+# 35 questions cannot resolve an effect this small, and the honest reading is
+# that this benchmark cannot show it earning its cost. Enable to measure it
+# yourself; the ablation reports it either way.
 # Note: First reranking call may be slower due to model loading.
 reranking:
-  enabled: true
+  enabled: false
   model: "cross-encoder/ms-marco-MiniLM-L-6-v2"  # HuggingFace cross-encoder model
   overfetch_k: 50  # Number of documents to retrieve before reranking
   final_top_k: 10  # Number of documents to return after reranking (overrides retrieval.top_k)
@@ -119,6 +184,13 @@ evaluation:
     - 10
     - 20
   
+  # Answer generation during evaluation
+  # Disabled: the published metrics are retrieval metrics (Recall@k, MRR, NDCG),
+  # and since judging was retired nothing scores the generated text. Generating
+  # it anyway cost ~95% of the evaluation runtime for no reported number. Enable
+  # with `evaluate --generate-answers` to inspect answers qualitatively.
+  generate_answers: false
+
   # Answer quality judging
   judge_answers: false  # Disabled: Llama 3.2 3B lacks discriminative capability for reliable judging
   judge_criteria:

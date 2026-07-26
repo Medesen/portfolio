@@ -1,6 +1,6 @@
 # System Architecture
 
-**Version:** 1.3  
+**Version:** 1.6.0  
 **Last Updated:** July 2026
 
 This document describes the complete architecture of the RAG Pipeline system, including data flow, component interactions, and infrastructure design.
@@ -26,18 +26,18 @@ This document describes the complete architecture of the RAG Pipeline system, in
 ┌──────────────────────────────────────────────────────────────────────┐
 │                         RAG PIPELINE SYSTEM                          │
 │                                                                      │
-│  INPUT: Scikit-learn HTML Docs (420 files)                         │
+│  INPUT: Scikit-learn HTML Docs (446 files)                         │
 │         ↓                                                           │
-│  [1] PREPROCESSING → Structured JSON (416 files, ~4 MB)           │
+│  [1] PREPROCESSING → Structured JSON (442 files, ~4 MB)           │
 │         ↓                                                           │
-│  [2] CHUNKING → 3 Strategies → ~4,000 Total Chunks                │
-│         ├─ Fixed: ~1,600 chunks (512 tokens, 50 overlap)          │
-│         ├─ Semantic: ~740 chunks (natural boundaries)              │
-│         └─ Hierarchical: ~1,700 chunks (structure-aware)           │
+│  [2] CHUNKING → 3 Strategies → ~4,260 Total Chunks                │
+│         ├─ Fixed: ~4,090 chunks (256 tokens, 25 overlap)          │
+│         ├─ Semantic: ~4,290 chunks (natural boundaries)            │
+│         └─ Hierarchical: ~4,670 chunks (structure-aware)           │
 │         ↓                                                           │
 │  [3] EMBEDDING → Sentence-Transformers (all-MiniLM-L6-v2)         │
 │         ↓                                                           │
-│  [4] VECTOR STORE → ChromaDB (3 collections, ~86 MB)              │
+│  [4] VECTOR STORE → ChromaDB (3 collections, ~141 MB)             │
 │      BM25 INDEX → Keyword search indices (per strategy)           │
 │         ↓                                                           │
 │  [5] QUERY PROCESSING                                              │
@@ -71,38 +71,38 @@ This document describes the complete architecture of the RAG Pipeline system, in
 ### Detailed Pipeline Flow
 
 ```
-Raw HTML (420 docs)
-    ↓ [ITERATION 1: Preprocessing]
-Structured JSON (416 files, ~4 MB — 4 of 420 inputs skipped for <50 chars)
+Raw HTML (446 docs)
+    ↓ [Preprocessing]
+Structured JSON (442 files, ~4 MB; 4 of 446 inputs skipped for <50 chars)
     ├─ doc_id, title, content, doc_type
     └─ metadata (sections, file_size, etc.)
-    ↓ [ITERATION 2: Chunking]
-Text Chunks (~4,000 total)
-    ├─ Fixed: ~1,600 chunks (~384 words each)
-    ├─ Semantic: ~740 chunks (~1000 words each)
-    └─ Hierarchical: ~1,700 chunks (variable size)
-    ↓ [ITERATION 2: Embedding]
+    ↓ [Chunking]
+Text Chunks (~4,260 total)
+    ├─ Fixed: ~4,090 chunks (254 tokens each)
+    ├─ Semantic: ~4,290 chunks (up to 254 tokens each)
+    └─ Hierarchical: ~4,670 chunks (up to 254 tokens each)
+    ↓ [Embedding]
 Vector Embeddings (384 dimensions each)
-    ↓ [ITERATION 2: Storage]
+    ↓ [Storage]
 ChromaDB Collections (3 separate)
-    ├─ Collection "fixed": ~1,600 embeddings
-    ├─ Collection "semantic": ~740 embeddings
-    └─ Collection "hierarchical": ~1,700 embeddings
-    ↓ [ITERATION 3: Query]
+    ├─ Collection "fixed": ~4,090 embeddings
+    ├─ Collection "semantic": ~4,290 embeddings
+    └─ Collection "hierarchical": ~4,670 embeddings
+    ↓ [Query]
 User Query → Query Rewriting (LLM) → Rewritten Query
-    ↓ [ITERATION 3: Embedding]
+    ↓ [Query embedding]
 Query Embedding (384 dims)
-    ↓ [ITERATION 3: Hybrid Search]
+    ↓ [Hybrid search]
     ├─ Semantic Search (ChromaDB, top-50)
     ├─ Keyword Search (BM25, top-50)
     └─ RRF Fusion (alpha=0.7)
-    ↓ [ITERATION 3: Reranking]
+    ↓ [Reranking]
 Cross-Encoder Reranking (ms-marco-MiniLM)
-    ↓ [ITERATION 3: Results]
+    ↓ [Results]
 Top-K Relevant Chunks (default: 10)
     ├─ Ranked by rerank score
     └─ Includes hybrid search metadata
-    ↓ [ITERATION 4: Generation - Optional]
+    ↓ [Generation, optional]
 RAG Prompt (query + context + instructions)
     ↓
 Ollama API (Llama 3.2 3B)
@@ -131,15 +131,21 @@ Output: [0.023, -0.145, 0.892, ...] (384 dimensions)
 ```
 
 **4. Query → Results (Retrieval)**
+
+The shipped default is the first path. The optional stages are all implemented
+and tested, and all measured negative on this corpus, so none are on by
+default; see [docs/EVALUATION.md](docs/EVALUATION.md#component-ablation).
 ```
+Default (search_mode: semantic)
 Input:  "How do I use StandardScaler?"
-Step 1: Rewrite query (LLM) → "StandardScaler normalize features preprocessing"
-Step 2: Embed query → [0.012, -0.098, ...]
-Step 3: Semantic search (ChromaDB) → Top-50 by similarity
-Step 4: Keyword search (BM25) → Top-50 by term matching
-Step 5: RRF Fusion (alpha=0.7) → Merged ranking
-Step 6: Cross-encoder reranking → Reorder by relevance
-Output: [{"chunk_id": "...", "rerank_score": 2.34, "content": "..."}]
+Step 1: Embed query → [0.012, -0.098, ...]
+Step 2: Semantic search (ChromaDB, exhaustive) → Top-k by similarity
+Output: [{"chunk_id": "...", "similarity": 0.71, "content": "..."}]
+
+Optional stages, each enabled in config
++ query_rewriting.enabled  Rewrite query (LLM) before embedding
++ search_mode: hybrid      Keyword search (BM25) + RRF fusion (alpha=0.7)
++ reranking.enabled        Cross-encoder rescoring of the fused candidates
 ```
 
 **5. Results → Answer (Generation - Optional)**
@@ -159,17 +165,17 @@ Output: Natural language answer with [1][2] citations + sources list
 
 ```
 src/
-├── preprocessing/         # [Iteration 1] HTML → JSON
+├── preprocessing/         # HTML → JSON
 │   ├── html_parser.py          # BeautifulSoup-based parsing
 │   └── corpus_processor.py     # Pipeline orchestration
 │
-├── chunking/             # [Iteration 2] JSON → Chunks
+├── chunking/             # JSON → Chunks
 │   ├── base_chunker.py         # Abstract base class
 │   ├── fixed_chunker.py        # Fixed-size chunking
 │   ├── semantic_chunker.py     # Semantic boundaries
 │   └── hierarchical_chunker.py # Structure-aware chunking
 │
-├── retrieval/            # [Iterations 2 & 3] Embeddings & Search
+├── retrieval/            # Embeddings & search
 │   ├── embedder.py             # Sentence-transformers wrapper
 │   ├── vector_store.py         # ChromaDB interface
 │   ├── indexer.py              # Build vector indices
@@ -179,19 +185,19 @@ src/
 │   ├── query_rewriter.py       # LLM-based query rewriting
 │   └── reranker.py             # Cross-encoder reranking
 │
-├── generation/           # [Iteration 4] LLM Integration
+├── generation/           # LLM integration
 │   ├── llm_client.py           # Ollama API client
 │   ├── prompt_builder.py       # RAG prompt templates
 │   └── answer_generator.py     # Generation pipeline
 │
-├── evaluation/           # [Iteration 5] Metrics & Analysis
+├── evaluation/           # Metrics & analysis
 │   ├── evaluator.py            # Main evaluation orchestrator
 │   ├── metrics.py              # Recall@k, MRR, NDCG
 │   ├── llm_judge.py            # LLM-based quality judging
 │   ├── test_loader.py          # Test set loading
 │   └── results_analyzer.py     # Statistical analysis
 │
-└── utils/                # [Iteration 1] Shared Infrastructure
+└── utils/                # Shared infrastructure
     ├── config.py               # YAML configuration management
     └── logger.py               # Structured logging
 ```
@@ -336,7 +342,7 @@ Docker Compose automatically creates an internal network where services referenc
 **Bind Mounts (on host filesystem):**
 1. `./data/processed` - JSON documents (~4 MB)
 2. `./data/state` - State files (~12 KB)
-3. `./data/vector_store` - ChromaDB (~86 MB)
+3. `./data/vector_store` - ChromaDB (~141 MB)
 4. `./logs` - Application logs
 
 **Why this design:**
@@ -355,7 +361,7 @@ rag_pipeline/
 ├── data/
 │   ├── corpus/                    # [Tracked in Git]
 │   │   └── scikit-learn-1.7.2-docs/
-│   │       └── 420 HTML files
+│   │       └── 446 HTML files
 │   │
 │   ├── processed/                 # [Generated, gitignored]
 │   │   ├── api/
@@ -372,7 +378,7 @@ rag_pipeline/
 │   │   ├── <uuid-fixed>/         # Fixed collection
 │   │   ├── <uuid-semantic>/      # Semantic collection
 │   │   └── <uuid-hierarchical>/  # Hierarchical collection
-│   │   Total: ~86 MB
+│   │   Total: ~141 MB
 │   │
 │   ├── state/                    # [Generated, gitignored]
 │   │   ├── preprocessing_state.json
@@ -395,13 +401,13 @@ rag_pipeline/
 
 | Component | Size | Location | Tracked in Git? |
 |-----------|------|----------|-----------------|
-| Source corpus | ~15 MB | `data/corpus/` | Yes |
-| Processed JSON | ~4 MB | `data/processed/` | No (generated) |
-| Vector store | ~86 MB | `data/vector_store/` | No (generated) |
+| Source corpus | ~53 MB | `data/corpus/` | Yes |
+| Processed JSON | ~4.4 MB | `data/processed/` | No (generated) |
+| Vector store | ~141 MB | `data/vector_store/` | No (generated) |
 | State files | ~12 KB | `data/state/` | No (runtime) |
 | Test set | ~12 KB | `data/evaluation/test_set.json` | Yes |
 | Logs | Variable | `logs/` | No (runtime) |
-| **Total (tracked)** | **~15 MB** | | |
+| **Total (tracked)** | **~53 MB** | | |
 | **Total (generated)** | **~90 MB** | | |
 
 ### Database Schema
@@ -431,22 +437,22 @@ Collections are independent - allows querying single or multiple strategies.
 | - Index | 90-100s | ~5s | State cached |
 | **Query (retrieval)** | ~5-6s | ~1.2s | First query loads model |
 | **Query (+ generation)** | ~10-15s | ~3-4s | LLM + retrieval |
-| **Evaluation (full)** | ~45 min | ~45 min | No caching (by design) |
+| **Evaluation (full)** | ~2 sec | ~2 sec | Retrieval metrics only; answer generation is opt-in |
 
 ### Component Performance (CPU, Intel i7/similar)
 
 **Preprocessing:**
-- 420 HTML files → JSON
+- 446 HTML files → JSON
 - Time: ~35 seconds
 - Throughput: ~12 files/second
 
 **Chunking:**
-- 420 docs → ~4,000 chunks
+- 446 docs → ~4,260 chunks
 - Time: ~5-10 seconds total
 - Breakdown: Fixed (3s), Semantic (2s), Hierarchical (4s)
 
 **Embedding:**
-- ~4,000 chunks → 384-dim vectors
+- ~4,260 chunks → 384-dim vectors
 - Time: ~70-80 seconds (CPU)
 - Throughput: ~50 chunks/second
 - GPU would be 5-10x faster
@@ -463,11 +469,11 @@ Collections are independent - allows querying single or multiple strategies.
 
 ### Scalability Projections
 
-**Current scale** (420 docs, ~4,000 chunks):
+**Current scale** (446 docs, ~4,260 chunks):
 - Query latency: ~1.2s
 - Memory: ~500 MB
 
-**10x scale** (~4,200 docs, ~40,000 chunks):
+**10x scale** (~4,500 docs, ~43,000 chunks):
 - Query latency: ~2-3s (ChromaDB efficient with HNSW)
 - Memory: ~1 GB
 
@@ -490,7 +496,7 @@ Collections are independent - allows querying single or multiple strategies.
   "pruning_timestamp": "2025-10-19T20:28:15.123456",
   "processing_completed": true,
   "processing_timestamp": "2025-10-19T20:28:30.789012",
-  "files_processed": 420,
+  "files_processed": 446,
   "files_by_type": {
     "api": 251,
     "guide": 46,
@@ -506,7 +512,7 @@ Collections are independent - allows querying single or multiple strategies.
   "fixed": {
     "indexed": true,
     "chunk_count": 1595,
-    "doc_count": 420,
+    "doc_count": 446,
     "timestamp": "2025-10-19T20:28:45.123456"
   },
   "semantic": { ... },
@@ -546,7 +552,7 @@ Collections are independent - allows querying single or multiple strategies.
 ```python
 # Access via dot notation
 config.get('paths.corpus_root')
-config.get('chunking.fixed.chunk_size', default=512)
+config.get('chunking.fixed.chunk_size', default=256)
 
 # Path resolution (relative to project root)
 path = config.get_path('paths.vector_store_dir', create=True)
@@ -572,12 +578,12 @@ path = config.get_path('paths.vector_store_dir', create=True)
 ## Summary
 
 This architecture demonstrates:
-- Modularity: 27 components with clear interfaces
+- Modularity: 31 Python modules with clear interfaces
 - Scalability: ChromaDB + state management handle growth
 - Reproducibility: Docker ensures consistent environment
 - Flexibility: Configuration-driven, easy to swap components
 - Practical engineering: Caching, logging, error handling, validation
 
-**For detailed implementation:** See [CHANGELOG.md](CHANGELOG.md) for complete development history (Iterations 1-5)
+**For version history:** See [CHANGELOG.md](CHANGELOG.md)
 
 **For design rationale:** See [DESIGN.md](DESIGN.md)

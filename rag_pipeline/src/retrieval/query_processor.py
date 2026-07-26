@@ -160,7 +160,7 @@ class QueryProcessor:
         
         # Determine strategy
         if strategy is None:
-            strategy = self.config.get("retrieval.strategy", "fixed")
+            strategy = self.config.get("retrieval.strategy", "semantic")
         
         # Determine top_k: reranking.final_top_k takes precedence when reranking is enabled
         if top_k is None:

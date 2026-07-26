@@ -1,5 +1,11 @@
 # Dockerfile
-FROM python:3.11-slim
+#
+# Two stages:
+#   runtime - the shipped image; installs only requirements.lock
+#   dev     - runtime plus the test toolchain, used by `make test`
+# Keeping them separate means the image a reviewer runs stays lean while the
+# Makefile's test targets still have pytest available.
+FROM python:3.11-slim AS runtime
 
 # System deps (gosu for dropping privileges at runtime)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -41,3 +47,12 @@ RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && \
 # Call through bash to avoid shebang/format issues entirely
 ENTRYPOINT ["/bin/bash", "/usr/local/bin/docker-entrypoint.sh"]
 CMD ["--help"]
+
+# ----- Dev/test stage -----
+# Adds pytest and the rest of the dev toolchain on top of the runtime image.
+# CI installs requirements.lock + requirements-dev.txt on the host and does not
+# use this stage; it exists so `make test` works against the same base image.
+FROM runtime AS dev
+COPY requirements-dev.txt .
+RUN pip install --no-cache-dir -r requirements-dev.txt \
+ && chown -R ${NB_UID}:${NB_GID} /app

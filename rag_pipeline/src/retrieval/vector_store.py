@@ -34,18 +34,30 @@ class VectorStore:
     def __init__(
         self,
         persist_directory: Path,
-        logger_name: str = "vector_store"
+        logger_name: str = "vector_store",
+        hnsw_ef_search: Optional[int] = None
     ):
         """
         Initialize vector store.
-        
+
         Args:
             persist_directory: Directory to persist the database
             logger_name: Logger name
+            hnsw_ef_search: HNSW search breadth applied to collections created by
+                this instance. ChromaDB's HNSW is an *approximate* index whose
+                results at the tail of the ranking depend on the graph's internal
+                state, and it re-syncs that graph once a collection exceeds
+                `sync_threshold` (1,000 by default). Every collection here is
+                larger than that, which made identical evaluation runs disagree
+                on borderline results. Setting this at or above the collection
+                size makes the search exhaustive, and therefore reproducible, at
+                negligible cost for a corpus this small. None uses ChromaDB's
+                default (100). See CHANGELOG 1.5.0.
         """
         self.persist_directory = Path(persist_directory)
         self.persist_directory.mkdir(parents=True, exist_ok=True)
         self.logger = get_logger(logger_name)
+        self.hnsw_ef_search = hnsw_ef_search
         
         self.logger.info(f"Initializing ChromaDB at: {self.persist_directory}")
         
@@ -78,11 +90,20 @@ class VectorStore:
         collection_metadata = dict(metadata or {})
         collection_metadata["embedding_dimension"] = embedding_dimension
         
+        # Only `ef_search` is set. The distance space is deliberately left at
+        # ChromaDB's default `l2`: embeddings are L2-normalised before indexing,
+        # so l2 ranking is equivalent to cosine, and `distance_to_similarity`
+        # above converts l2 distances specifically. Switching the space here
+        # would silently invalidate that conversion.
+        create_kwargs: Dict[str, Any] = {
+            "name": collection_name,
+            "metadata": collection_metadata,
+        }
+        if self.hnsw_ef_search is not None:
+            create_kwargs["configuration"] = {"hnsw": {"ef_search": self.hnsw_ef_search}}
+
         try:
-            collection = self.client.get_or_create_collection(
-                name=collection_name,
-                metadata=collection_metadata
-            )
+            collection = self.client.get_or_create_collection(**create_kwargs)
             self.logger.info(
                 f"Collection '{collection_name}' ready "
                 f"(count: {collection.count()})"

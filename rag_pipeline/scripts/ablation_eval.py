@@ -5,13 +5,13 @@ Retrieval ablation of the default query pipeline.
 The headline chunking comparison in the README isolates chunking strategies
 under plain semantic retrieval. This script answers the complementary
 question: what do the default pipeline's other components contribute? It
-evaluates the stepwise ladder from plain dense retrieval up to the shipped
-default query path, one component at a time:
+evaluates the stepwise ladder from plain dense retrieval up through the full
+pipeline, one component at a time:
 
-    dense         semantic-only retrieval (the published table's configuration)
+    dense         semantic-only retrieval (the shipped default since 1.6.0)
     hybrid        + BM25 keyword fusion via Reciprocal Rank Fusion
-    hybrid_rerank + cross-encoder reranking of the fused candidates
-    full_default  + LLM query rewriting  (== the shipped `make query` path)
+    hybrid_rerank + cross-encoder reranking of the fused candidates (default up to 1.5.0)
+    full_stack    + LLM query rewriting (default up to 1.3.0)
 
 A dense+rerank arm is deliberately absent: in this architecture the reranker
 only runs on the hybrid path, so that combination does not exist as a shipped
@@ -59,7 +59,7 @@ from src.utils.config import Config, load_config  # noqa: E402
 RETRIEVAL_DEPTH = 20  # chunks returned per arm; matches the published evaluation
 K_VALUES = [5, 10, 20]
 REPORTED = ["recall@10", "mrr", "ndcg@10"]  # headline metrics in the README
-ARMS = ["dense", "hybrid", "hybrid_rerank", "full_default"]
+ARMS = ["dense", "hybrid", "hybrid_rerank", "full_stack"]
 
 
 def build_arm_config(base_config: Config, arm: str) -> Config:
@@ -70,8 +70,8 @@ def build_arm_config(base_config: Config, arm: str) -> Config:
     cfg.setdefault("query_rewriting", {})
 
     cfg["retrieval"]["search_mode"] = "semantic" if arm == "dense" else "hybrid"
-    cfg["reranking"]["enabled"] = arm in ("hybrid_rerank", "full_default")
-    cfg["query_rewriting"]["enabled"] = arm == "full_default"
+    cfg["reranking"]["enabled"] = arm in ("hybrid_rerank", "full_stack")
+    cfg["query_rewriting"]["enabled"] = arm == "full_stack"
     return Config(cfg, base_config.base_path)
 
 
@@ -168,8 +168,14 @@ def summarize(all_records: dict, n_boot: int, seed: int) -> dict:
             }
         summary["arms"][arm] = arm_summary
 
-    # Each ladder step's marginal contribution, plus full-vs-dense overall
-    steps = list(zip(ARMS[:-1], ARMS[1:])) + [("dense", "full_default")]
+    # Each ladder step's marginal contribution, then two cumulative comparisons:
+    # what ships today against the plain baseline, and what used to ship against
+    # it. Consecutive steps alone cannot answer "is the shipped stack worth it",
+    # because several individually inconclusive steps can still add up.
+    steps = list(zip(ARMS[:-1], ARMS[1:])) + [
+        ("dense", "hybrid_rerank"),
+        ("dense", "full_stack"),
+    ]
     for base, arm in steps:
         if base == arm or base not in all_records or arm not in all_records:
             continue
@@ -182,21 +188,21 @@ def summarize(all_records: dict, n_boot: int, seed: int) -> dict:
     return summary
 
 
-def format_markdown(summary: dict, n_questions: int, n_boot: int) -> str:
+def format_markdown(summary: dict, n_questions: int, n_boot: int, strategy: str) -> str:
     """Render the summary as the markdown tables used in the README."""
     lines = [
         f"Ablation of the default retrieval pipeline ({n_questions} questions, "
-        f"fixed chunking, depth {RETRIEVAL_DEPTH}; 95% CIs from {n_boot:,} "
+        f"{strategy} chunking, depth {RETRIEVAL_DEPTH}; 95% CIs from {n_boot:,} "
         "paired bootstrap resamples)",
         "",
         "| Configuration | Recall@10 | MRR | NDCG@10 | Median latency |",
         "|---|---|---|---|---|",
     ]
     labels = {
-        "dense": "Dense (semantic-only)",
+        "dense": "Dense semantic-only (shipped default)",
         "hybrid": "+ BM25 fusion (RRF)",
         "hybrid_rerank": "+ cross-encoder reranking",
-        "full_default": "+ LLM query rewriting (= shipped default)",
+        "full_stack": "+ LLM query rewriting",
     }
     for arm in ARMS:
         if arm not in summary["arms"]:
@@ -226,7 +232,14 @@ def format_markdown(summary: dict, n_questions: int, n_boot: int) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     parser.add_argument("--config", default=None, help="Path to config YAML")
-    parser.add_argument("--strategy", default="fixed", help="Chunking strategy to query")
+    # Defaults to whatever ships, so the published ablation always describes the
+    # configuration a user actually gets rather than a strategy left behind by
+    # an earlier default.
+    parser.add_argument(
+        "--strategy",
+        default=None,
+        help="Chunking strategy to query (default: retrieval.strategy from config)",
+    )
     parser.add_argument("--max-questions", type=int, default=None)
     parser.add_argument("--bootstrap", type=int, default=10_000)
     parser.add_argument("--seed", type=int, default=42)
@@ -243,6 +256,7 @@ def main() -> None:
     ollama_url = args.ollama_url or base_config.get(
         "generation.ollama_base_url", "http://ollama:11434"
     )
+    strategy = args.strategy or base_config.get("retrieval.strategy", "semantic")
 
     questions = TestLoader(base_config).load_test_set()
     if args.max_questions:
@@ -254,9 +268,13 @@ def main() -> None:
         model_name=base_config.get("embeddings.model", "all-MiniLM-L6-v2"),
         device=base_config.get("embeddings.device", "cpu"),
         batch_size=base_config.get("embeddings.batch_size", 32),
+        max_seq_length=base_config.get("embeddings.max_seq_length"),
     )
     vector_store_dir = base_config.get_path("paths.vector_store_dir")
-    vector_store = VectorStore(persist_directory=vector_store_dir)
+    vector_store = VectorStore(
+        persist_directory=vector_store_dir,
+        hnsw_ef_search=base_config.get("indexing.hnsw_ef_search"),
+    )
     bm25_index = BM25Index(persist_directory=vector_store_dir / "bm25")
 
     all_records = {}
@@ -266,10 +284,10 @@ def main() -> None:
         processor = build_processor(
             arm, arm_config, embedder, vector_store, bm25_index, ollama_url
         )
-        all_records[arm] = run_arm(arm, processor, questions, args.strategy)
+        all_records[arm] = run_arm(arm, processor, questions, strategy)
 
     summary = summarize(all_records, args.bootstrap, args.seed)
-    markdown = format_markdown(summary, len(questions), args.bootstrap)
+    markdown = format_markdown(summary, len(questions), args.bootstrap, strategy)
     print("\n" + markdown)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -277,12 +295,15 @@ def main() -> None:
         out_path = Path(args.output)
     else:
         results_dir = base_config.base_path / "data/evaluation/results"
-        results_dir.mkdir(parents=True, exist_ok=True)
         out_path = results_dir / f"ablation_{timestamp}.json"
+    # Create the directory in both branches. Results are not tracked in git, so
+    # on a fresh clone data/evaluation/results/ does not exist, and `make
+    # reproduce` passes --output into it.
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "timestamp": timestamp,
         "n_questions": len(questions),
-        "strategy": args.strategy,
+        "strategy": strategy,
         "retrieval_depth": RETRIEVAL_DEPTH,
         "bootstrap_resamples": args.bootstrap,
         "seed": args.seed,

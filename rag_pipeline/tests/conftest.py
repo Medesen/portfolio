@@ -9,6 +9,22 @@ from pathlib import Path
 import tempfile
 import shutil
 
+from src.chunking import TokenCounter
+
+
+@pytest.fixture(scope="session")
+def token_counter():
+    """
+    Real tokeniser for the configured embedding model.
+
+    Session-scoped because loading it is the slow part and it holds no state.
+    A stub would be faster still, but chunk boundaries depend on exactly how
+    this tokeniser splits text, so a stub would test arithmetic the pipeline
+    does not actually perform. Only the tokeniser files are fetched here, not
+    the model weights, and CI caches them.
+    """
+    return TokenCounter("all-MiniLM-L6-v2", max_seq_length=256)
+
 
 @pytest.fixture
 def temp_dir():

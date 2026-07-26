@@ -73,13 +73,15 @@ def run_benchmark(
     embedder = Embedder(
         model_name=config.get("embeddings.model", "all-MiniLM-L6-v2"),
         device=config.get("embeddings.device", "cpu"),
-        batch_size=config.get("embeddings.batch_size", 32)
+        batch_size=config.get("embeddings.batch_size", 32),
+        max_seq_length=config.get("embeddings.max_seq_length"),
     )
     
     # Vector store
     vector_store = VectorStore(
         persist_directory=config.get_path("paths.vector_store_dir"),
-        logger_name="benchmark_vector_store"
+        logger_name="benchmark_vector_store",
+        hnsw_ef_search=config.get("indexing.hnsw_ef_search"),
     )
     
     # BM25 index — lives under the "bm25" subdirectory of the vector store,
