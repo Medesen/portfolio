@@ -4,9 +4,13 @@ Rolling-origin evaluation of three forecasting approaches on 118 daily retail ti
 
 ## Summary
 
-I built this project to answer the two questions a demand planner actually asks: *how much will we sell?* and *what does a promotion buy us?* It compares a seasonal-naive baseline, per-series SARIMAX with promo/holiday regressors, and a single global LightGBM across all series, evaluated the only way time-series models should be: rolling-origin backtests, never a random split. The promotion question gets its own treatment: a Poisson (PPML) fixed-effects panel regression with cluster-robust inference, the standard econometric tool for count outcomes.
+This project answers the two questions a demand planner actually asks: *how much will we sell?* and *what does a promotion buy us?* It compares a seasonal-naive baseline, per-series SARIMAX with promo/holiday regressors, and a single global LightGBM across all series, evaluated the only way time-series models should be: rolling-origin backtests, never a random split. The promotion question gets its own treatment: a Poisson (PPML) fixed-effects panel regression with cluster-robust inference, the standard econometric tool for count outcomes.
 
 The dataset is 5 years of daily sales for 118 pasta SKUs from an Italian retailer, to my knowledge the only openly licensed retail dataset combining daily granularity, multiple years, many series, and an explicit per-SKU promotion flag. It ships in this repository (872 KB, CC BY): clone and run, no accounts, no API keys.
+
+### The honest headline
+
+**No single model wins here, and the comparison is reported that way rather than crowned.** A single global gradient-boosted model is the best all-rounder across every series, yet a per-series SARIMAX still beats it on the highest-volume SKUs, where the classical assumptions genuinely hold. The global model earns its keep on *breadth*, especially the intermittent series a Gaussian state-space model has no business being fit to.
 
 **Key results (12 rolling folds × 28 trading days ahead, all 118 SKUs):**
 
@@ -151,7 +155,7 @@ Hyperparameters are sensible fixed values, deliberately not tuned: honest tuning
 make test
 ```
 
-The ones I'd point a reviewer at:
+The ones worth a reviewer's eye:
 
 - **Two leakage tests.** Corrupt every value in the test window by +1,000,000 and assert the forecasts do not change: run against both the harness (via seasonal-naive) and the full LightGBM feature pipeline.
 - **PPML recovers a known effect.** A synthetic confounded panel (base rates differing 10×, promo propensity correlated with volume) with a true +50% lift; the fixed-effects estimator must land on it with a covering CI: a pooled comparison would not.
