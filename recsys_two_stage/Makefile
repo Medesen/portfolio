@@ -74,7 +74,7 @@ seed-sensitivity: outputs ## Training-seed robustness of the neural/reranker cla
 reproduce: outputs ## Regenerate every reported number with the frozen tuned params (all 3 stages, ~45 min; tuning is separate — see `make tune`)
 	docker compose run --rm reclab all
 
-check-readme: ## Verify README headline numbers against outputs/ (run after reproduce)
+check-readme: ## Verify README + docs/EVALUATION.md numbers against outputs/ (run after reproduce)
 	@python3 scripts/check_readme.py
 
 test: outputs ## Run the test suite

@@ -13,7 +13,7 @@ warn about. Its confidence hyperparameter had been searched over far too narrow 
 range. Fixing that made ALS competitive with the neighbourhood models and **inverted
 the Stage-3 conclusion: with a properly-tuned retriever, the two-stage system beats the
 best single model here.** Catching that is, I think, worth more than the tidy negative
-result it replaced; see [A correction, foregrounded](#a-correction-foregrounded).
+result it replaced; see [Two corrections, foregrounded](#two-corrections-foregrounded).
 
 ## Summary
 
@@ -159,56 +159,35 @@ ItemKNN does not. That is the project's scalability thesis showing up on a dimen
 had not planned to measure, and it is what Stage 3's catalogue-scaling sweep makes
 explicit.
 
-### A correction, foregrounded
+### Two corrections, foregrounded
 
-An earlier version of this project reported ALS at **0.264 NDCG@20**, a distant third,
-and concluded that its two-stage system did not beat a good single model. Both claims
-were artifacts of a tuning bug I found while remediating a code review, and I am
-leaving the story visible, because catching it is the more useful signal.
+This project caught itself making, twice, the exact mistakes it was built to warn about.
+Both are left visible, because catching them is the more useful signal. The full account of
+each is in [docs/EVALUATION.md](docs/EVALUATION.md#the-two-corrections-in-full); the short
+version:
 
-The trigger was mundane: an ablation to check whether ALS's repeat-*count* confidence
-weighting actually helped (the code claimed it did; it turned out the count never
-reached the model). Building that ablation forced a proper sweep of ALS's confidence
-scale **α**, and revealed that the original grid had capped α at 40, while the
-validation optimum is **α = 640** (interior: validation NDCG@20 climbs to α = 640 and
-falls again beyond it). ItemKNN and EASE had been tuned properly; ALS's single most
-important hyperparameter had not. That is precisely the Dacrema et al. (2019) failure
-mode, *baselines lose only when under-tuned*, that this whole project is built to
-expose, landing on the project itself.
+**The baseline was under-tuned.** An earlier version reported ALS at **0.264 NDCG@20**, a
+distant third, and concluded the two-stage system did not beat a good single model. An
+ablation forced a proper sweep of ALS's confidence scale **α** and found the original grid had
+capped it at 40 while the validation optimum is **α = 640**. ItemKNN and EASE had been tuned
+properly; ALS's single most important hyperparameter had not. That is precisely the Dacrema
+et al. (2019) failure mode, *baselines lose only when under-tuned*, that this whole project
+exists to expose, landing on the project itself. Re-tuning lifted ALS to **0.328 NDCG@20** at
+**0.612 HitRate@20**, resolved the repeat-count question the other way (counts *lose* once α
+is right), and inverted the Stage 3 conclusion.
 
-Re-tuning ALS (selected on the validation window, never on test) moved four things:
+**The protocol was selecting the wrong target.** An external code review found the
+warm-target evaluation filtering test interactions to the training vocabulary *before*
+choosing the held-out final item, which on ~14% of the cohort silently moved the target back
+from a cold final item onto an earlier warm one: the exam was quietly making itself easier.
+The fix selects the raw final item first and reports the cohort flow and an operational
+metric beside the headline (see [The honest headline](#the-honest-headline)). It shifted every
+number a little and dissolved the razor-thin ItemKNN-over-EASE result the paired test had
+resolved on the looser cohort, which is the sharpest available argument for trusting the
+paired test over the point estimate.
 
-- **ALS became competitive**: re-tuning α (40 → 640) lifted it from a distant third
-  (0.264 as reported then) to within a hair of the neighbourhood leaders and the *best of all
-  four on HitRate@20*; on the current warm-target cohort tuned ALS scores **0.328 NDCG@20**
-  at **0.612 HitRate@20**. It is no longer the concentrated, popularity-biased outlier the
-  beyond-accuracy table used to show (58% → 91% coverage).
-- **The count question resolved cleanly, the other way.** Once α is properly tuned, the
-  repeat-count signal is already captured by the confidence scale: count weighting
-  *loses* on validation, and its test paired-difference includes zero. So the headline
-  ALS is plain binary implicit feedback, and the "counts help" intuition simply did not
-  survive a fair comparison. That is reported as the finding it is, not buried.
-- **Stage 3 inverted** (see below): with a strong retriever, the two-stage system now
-  beats the best single model, where the under-tuned version made two-stage look
-  pointless.
-- **The central thesis got stronger, not weaker.** "How you measure changes the answer"
-  survives intact: the sampled shortcut still disagrees with the honest metric, the
-  protocols still disagree, and it now sits beside a live demonstration that one
-  mis-set hyperparameter can rewrite a project's conclusions. Measurement discipline is
-  the whole point; this is that point, applied to my own work.
-
-Everything downstream in this README reflects the corrected model. The prior numbers are
-preserved in git history, and the finding is documented rather than quietly overwritten.
-
-A **second correction** followed, from an external code review of this project: the
-warm-target evaluation protocol had been filtering test interactions to the training
-vocabulary *before* selecting the held-out final item, which on ~14% of the evaluated cohort
-silently moved the target back from a cold final item onto an earlier warm one. The fix
-selects the raw final item first and reports the full cohort flow and an operational metric
-(see [The honest headline](#the-honest-headline)); it shifted every headline number a little
-and, tellingly, dissolved the razor-thin ItemKNN-over-EASE result the paired test had
-resolved on the looser cohort. Same lesson as the first correction, applied to the
-evaluation protocol rather than a hyperparameter: the discipline is the point.
+Everything downstream reflects the corrected model. Prior numbers are preserved in git
+history, and both findings are documented rather than quietly overwritten.
 
 ## Stage 2 - Neural Retrieval, Sequential Models, and Cold Start
 
@@ -278,21 +257,14 @@ of the model's absolute level.
 
 ### Are these ablation gaps just one lucky seed?
 
-The neural models, the reranker, and their negative sampling are all seeded, so a single run
-could make a small margin look real by chance. Retraining the reported configurations across
-**three seeds** (`reclab seed-sensitivity` → `outputs/seed_sensitivity_deltas.csv`) shows the
-headline gaps are seed-robust: the direction never flips and every range stays clear of zero:
-
-| Claim (paired within each seed) | Mean Δ NDCG@20 | Range across seeds |
-|---|---|---|
-| logQ on − off (two-tower) | **+0.043** | [+0.041, +0.047] |
-| reranker − retriever (Stage 3) | **+0.017** | [+0.016, +0.017] |
-| LambdaMART − pointwise (Stage 3) | **+0.004** | [+0.004, +0.004] |
-
-The two-tower's logQ lift is ~18% of its NDCG and never dips below +0.041; the two-stage
-reranker's edge over its own retriever is stable to the third decimal. The bootstrap CIs
-elsewhere quantify *evaluation-sample* uncertainty (resampling sessions); this separates out
-*training* variance, so the neural and reranker claims rest on both.
+No. The neural models and the reranker are all seeded, so a single run could make a small
+margin look real by chance. Retraining the reported configurations across **three seeds**
+(`reclab seed-sensitivity`) leaves every headline gap intact: the direction never flips and
+every range stays clear of zero, with the logQ lift never dipping below +0.041 and the
+reranker's edge over its own retriever stable to the third decimal. Bootstrap CIs elsewhere
+quantify *evaluation-sample* uncertainty; this separates out *training* variance, so the
+neural and reranker claims rest on both. Full table and the caveats on three seeds:
+[docs/EVALUATION.md](docs/EVALUATION.md#are-the-ablation-gaps-just-one-lucky-seed).
 
 ### Cold start: a real capability, still beaten by a simple heuristic
 
@@ -331,16 +303,15 @@ sweep** that turns EASE's memory wall from arithmetic into a measured curve.
 
 ### The nested-window training design (the subtle part)
 
-A reranker trains on *candidates a retriever produced*, labelled by what the user did
-next. The quiet failure: if that retriever was fit on the very interactions used as
-labels, its scores are in-sample during training and out-of-sample at serving: the
-ranker learns to trust a signal that will be weaker in production, and nothing
-crashes. The fix is a nested temporal split: fit the candidate-generating retriever
-on period **A**, label on **B**, and keep the Stage 1/2 test window **C** untouched
-(retrieval refit on `[start, T2)` for the final pass). The
-[`test_ranker_data.py`](tests/test_ranker_data.py) feature-leakage test (permute the
-labels, assert every feature is bit-identical) was written *before* the ranker
-existed.
+A reranker trains on *candidates a retriever produced*, labelled by what the user did next.
+The quiet failure: if that retriever was fit on the very interactions used as labels, its
+scores are in-sample during training and out-of-sample at serving, so the ranker learns to
+trust a signal that will be weaker in production, and nothing crashes. The fix is a nested
+temporal split: fit the candidate-generating retriever on period **A**, label on **B**, keep
+the Stage 1/2 test window **C** untouched. The
+[`test_ranker_data.py`](tests/test_ranker_data.py) feature-leakage test was written *before*
+the ranker existed. Full design and the leakage argument:
+[docs/EVALUATION.md](docs/EVALUATION.md#the-nested-window-ranker-training-design).
 
 ### Does the reranker help? Yes, and the two-stage system now beats the best single model
 
@@ -414,18 +385,14 @@ catalogue. The measured time curve plus the stated memory arithmetic is the hone
 
 ### Approximate nearest neighbours: measured, and honestly unnecessary here
 
-ANN applies only to the **embedding** retrievers (ALS, two-tower); EASE and ItemKNN
-produce item-item similarity, not a metric space, so fast vector search does not apply
-to them: EASE's disadvantages compound (quadratic memory, no cold start, *and* no ANN
-serving path). HNSW over the ALS embeddings:
-
-![ANN recall vs latency](assets/ann_recall_latency.png)
-
-HNSW recovers **~93% of the exact top-200 at ~5× the query speed** (p95 ≈ 0.11 ms vs
-exact 0.58 ms). But at 13,754 items **exact search is already sub-millisecond, so ANN
-is unnecessary**: it is built and measured for the *shape* of the trade-off, whose
-crossover is a property of catalogue size, not of this dataset. Overselling it would
-undercut a project whose premise is not overselling things.
+HNSW over the ALS embeddings recovers **~93% of the exact top-200 at ~5× the query speed**
+(p95 ≈ 0.11 ms vs exact 0.58 ms). But at 13,754 items **exact search is already
+sub-millisecond, so ANN is unnecessary here**: it is built and measured for the *shape* of
+the trade-off, whose crossover is a property of catalogue size, not of this dataset.
+Overselling it would undercut a project whose premise is not overselling things. ANN also
+applies only to the *embedding* retrievers, which is one more way EASE's disadvantages
+compound. Recall/latency curve and the full argument:
+[docs/EVALUATION.md](docs/EVALUATION.md#approximate-nearest-neighbours-measured-in-full).
 
 ### Where the milliseconds go
 
@@ -445,11 +412,10 @@ in Docker, a shape, not a production SLA):
 production systems retrieve cheaply and wide, then rank expensively and narrow: the
 two-stage split made visible in a latency budget.
 
-**What production would change** (documented, not built): features from a feature
-store rather than in-memory assembly (the 60% above); the ANN index rebuilt on a
-schedule with atomic swap; model artifacts in a registry; the ranker retrained on a
-different cadence from retrieval; and request-level logging of served candidates,
-which is the prerequisite for the off-policy evaluation this project declines to fake.
+**What production would change** is documented rather than built, in
+[docs/EVALUATION.md](docs/EVALUATION.md#what-production-would-change): a feature store for
+the 58% above, a scheduled ANN rebuild with atomic swap, a model registry, separate retrain
+cadences, and the request-level candidate logging that off-policy evaluation would need.
 
 ## Quick Start (~5 minutes)
 
@@ -549,7 +515,7 @@ reclab evaluate
   nested temporal validation window: ItemKNN's shrinkage alone is worth +0.009 NDCG.
   Winners are selected on validation, never on test. This project also *failed* that bar
   once and caught it: ALS's confidence α had been searched over too narrow a range, and
-  fixing it changed the headline; see [A correction, foregrounded](#a-correction-foregrounded).
+  fixing it changed the headline; see [Two corrections, foregrounded](#two-corrections-foregrounded).
 - **EASE from the closed form**, one hyperparameter, validated in the tests against
   an independent column-wise ridge solve, and instrumented with the memory wall
   (13,754 items = 1.5 GB dense; 235k items = 442 GB) that is the whole point.
@@ -587,51 +553,27 @@ result tables + a package smoke test):
 make test
 ```
 
-The ones worth a reviewer's eye:
+The four worth a reviewer's eye, chosen because each one asserts a *published claim* rather
+than an implementation detail:
 
-- **The Krichene-Rendle reversal, as a test.** On synthetic data with a known true
-  model ordering, full-catalogue evaluation recovers it and sampled evaluation
-  **reverses** it: the paper's result turned into a property that fails if the
-  effect ever stops reproducing (`test_sampled_bias.py`).
-- **Paired-bootstrap inference, and where marginal CIs mislead.** A synthetic case
-  where two models' marginal CIs overlap but their paired per-session difference clearly
-  excludes zero: the exact failure mode behind the old "tie (CIs overlap)" claim, now a
-  test (`test_evaluation.py`).
-- **The cold-start baseline cannot see the future.** Popularity is counted strictly
-  before each session's prediction time; adding an interaction *after* a session leaves
-  its ranking unchanged: the anti-leak property asserted directly (`test_cold_start.py`).
-- **ALS counts change the factorisation only when counts exist.** `use_counts` alters
-  the fit on a count-valued matrix but is a no-op on binary input: the property the
-  headline binary ALS and the count ablation both rely on (`test_models.py`,
-  `test_splitting.py`).
-- **SASRec causal masking.** Perturb the item at a later sequence position and assert
-  every earlier output is bit-identical: a causal-masking bug would let the model
-  see the future it is predicting, and this is the transformer-shaped analogue of the
-  temporal-leakage test (`test_sasrec.py`).
-- **The two-tower's cold-start claim, as a property.** The content path lets a cold
-  item find its cluster; the `id_only` ablation demonstrably cannot: the
-  architectural claim asserted, not just asserted about (`test_two_tower.py`).
-- **Ranker feature leakage, written before the ranker.** Permute the held-out labels
-  and assert every ranker feature is bit-identical: a feature that peeked at the
-  target would fail (`test_ranker_data.py`); plus the nested-window A ≺ B ≺ C ordering.
-- **The `/recommend` contract, structure not wall-clock.** Per-stage timings exist and
-  sum to the reported total; bad `k` returns 422 not 500; seen items never appear in
-  the output. Timing *values* are never asserted: those are flaky (`test_api.py`).
-- **Neural sanity.** On a trivially learnable clustered world both neural models must
-  reach near-perfect recall: catching the silent failure of a model that trains
-  cleanly but learns nothing (`test_neural_sanity.py`).
-- **EASE against a brute-force solve.** The closed form is checked against an
-  independent, column-wise ridge regression: the same optimisation attacked a
-  different way (`test_models.py`).
-- **Temporal leakage.** Corrupt every post-cutoff interaction and assert the trained
-  matrix is bit-identical; straddling sessions are dropped, not truncated
-  (`test_splitting.py`).
-- **Target preservation, as a regression.** A test session whose true final item is cold
-  must be *excluded* from the warm headline, never relabelled onto an earlier warm item,
-  and the cohort-flow counts must account for every post-cutoff session: the property the
-  P0-1 protocol fix turns on (`test_splitting.py`).
-- **Seen-item masking is central, not per-model**, and **k-core reaches a genuine
-  fixed point**: a second application is a no-op.
+- **The Krichene-Rendle reversal, as a test.** On synthetic data with a known true model
+  ordering, full-catalogue evaluation recovers it and sampled evaluation **reverses** it: the
+  paper's result turned into a property that fails if the effect ever stops reproducing
+  (`test_sampled_bias.py`).
+- **Paired-bootstrap inference, and where marginal CIs mislead.** A synthetic case where two
+  models' marginal CIs overlap but their paired per-session difference clearly excludes zero:
+  the exact failure mode behind the old "tie (CIs overlap)" claim (`test_evaluation.py`).
+- **Ranker feature leakage, written before the ranker.** Permute the held-out labels and
+  assert every ranker feature is bit-identical: a feature that peeked at the target would
+  fail (`test_ranker_data.py`), plus the nested-window A ≺ B ≺ C ordering.
+- **SASRec causal masking.** Perturb the item at a later sequence position and assert every
+  earlier output is bit-identical. A causal-masking bug would let the model see the future it
+  is predicting: the transformer-shaped analogue of the temporal-leakage test
+  (`test_sasrec.py`).
+
+The remaining nine, grouped by what they defend against (leakage, correctness against an
+independent solve, and contract invariants), are in
+[docs/EVALUATION.md](docs/EVALUATION.md#how-the-claims-are-tested).
 
 ## Project Structure
 
@@ -639,6 +581,9 @@ The ones worth a reviewer's eye:
 recsys_two_stage/
 ├── README.md                     # This file
 ├── DATA_NOTES.md                 # EDA findings → design decisions (read first)
+├── docs/
+│   └── EVALUATION.md             # Corrections in full, seed sensitivity, ANN detail,
+│                                 #   the full test list, what production would change
 ├── data/
 │   ├── raw/
 │   │   ├── events.csv.gz          # The event log (32 MB, bundled, CC BY-NC-SA 4.0)
@@ -661,7 +606,7 @@ recsys_two_stage/
 │   └── main.py                   # CLI: eda/…/neural/ceiling/evaluate-e2e/ann-sweep/scaling/serve/all
 ├── tests/                        # 154 tests
 ├── assets/                       # Committed figures: retrieval ceiling, ANN, scaling
-├── scripts/check_readme.py       # Verifies README numbers against outputs/
+├── scripts/check_readme.py       # Verifies README + docs numbers against outputs/
 ├── Dockerfile / docker-compose.yml / Makefile / setup.sh / setup.ps1
 └── outputs/                      # Canonical result CSVs committed (README-checked);
                                   #   models, ANN indexes, plots, serving artifacts gitignored
@@ -698,18 +643,13 @@ recsys_two_stage/
 
 ### Deliberately not built (and why)
 
-- **LLM-based recommenders**: no settled evaluation methodology; including one would
-  dilute a project whose entire point is honest measurement.
-- **Bandits / off-policy evaluation**: genuinely important, and a separate project:
-  this dataset carries no logged propensities, so off-policy estimates would be
-  fiction.
-- **Graph neural networks (LightGCN etc.)**: already covered by the "tuned baselines
-  win" literature this project builds on; adding one would restate the finding.
-- **A Kubernetes / monitoring stack, and a feature store**: the churn work in the
-  sibling [`end2end_churn`](../end2end_churn/) project already demonstrates serving,
-  metrics, and deployment; the `/recommend` endpoint here is a *latency-measurement
-  instrument*, not a second product. What production would change is documented above,
-  not built.
+Four things a reviewer might expect and will not find: LLM-based recommenders, bandits and
+off-policy evaluation, graph neural networks, and a Kubernetes/feature-store stack. Each was
+declined for a stated reason rather than skipped, and the reasons are in
+[docs/EVALUATION.md](docs/EVALUATION.md#deliberately-not-built-and-why). The short version:
+one has no settled evaluation methodology, one would need logged propensities this dataset
+does not carry, one would restate a finding the project already builds on, and one is already
+demonstrated in the sibling [`end2end_churn`](../end2end_churn/) project.
 
 ## Licence, Dataset Licence & Citation
 

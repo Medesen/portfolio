@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Check that README headline numbers match the generated outputs/ tables.
+"""Check that published numbers match the generated outputs/ tables.
 
 Run after ``make reproduce``:
 
     make check-readme        (or: python3 scripts/check_readme.py)
 
-Every headline number in the project README — and the recsys numbers on the *portfolio
-root* README — that has a counterpart in ``outputs/`` is parsed out of the markdown and
-compared against the CSV value within rounding tolerance. Exits non-zero listing every
-mismatch, so "reproducible" is *checked*, not merely asserted. Stdlib only: runs on any
-Python 3.10+, no Docker or project dependencies needed.
+Three files are parsed: the project README, ``docs/EVALUATION.md``, and the recsys
+numbers on the *portfolio root* README. Every number in them that has a counterpart in
+``outputs/`` is compared against the CSV value within rounding tolerance. Exits non-zero
+listing every mismatch, so "reproducible" is *checked*, not merely asserted. Stdlib only:
+runs on any Python 3.10+, no Docker or project dependencies needed.
+
+Checking more than one file matters: when a table moves out of the README into
+docs/EVALUATION.md, the numbers must move with their verification or the check silently
+gets weaker while still printing a pass. The seed-sensitivity table is the current case.
 """
 
 from __future__ import annotations
@@ -21,6 +25,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text()
+EVALUATION_PATH = ROOT / "docs" / "EVALUATION.md"
+EVALUATION = EVALUATION_PATH.read_text() if EVALUATION_PATH.exists() else ""
 ROOT_README_PATH = ROOT.parent / "README.md"
 OUTPUTS = ROOT / "outputs"
 
@@ -38,7 +44,7 @@ def check(label: str, readme_value: float, actual: float, decimals: int) -> None
         passes += 1
     else:
         failures.append(
-            f"  MISMATCH {label}: README says {readme_value}, "
+            f"  MISMATCH {label}: docs say {readme_value}, "
             f"outputs say {actual:.{decimals + 2}f}"
         )
 
@@ -46,7 +52,7 @@ def check(label: str, readme_value: float, actual: float, decimals: int) -> None
 def read_csv(name: str) -> list[dict]:
     path = OUTPUTS / name
     if not path.exists():
-        sys.exit(f"Missing {path} — run `make reproduce` first.")
+        sys.exit(f"Missing {path} - run `make reproduce` first.")
     with open(path, newline="") as f:
         return list(csv.DictReader(f))
 
@@ -126,7 +132,7 @@ def main() -> None:
     _check_sampled(README)
     _check_stage2(README)
     _check_ablations(README)
-    _check_seed_sensitivity(README)
+    _check_seed_sensitivity(EVALUATION)
     _check_stage3(README)
     _check_paired(README)
     _check_root_readme(full, operational)
@@ -136,7 +142,7 @@ def main() -> None:
         print(f"\n{len(failures)} MISMATCH(ES):")
         print("\n".join(failures))
         sys.exit(1)
-    print("All README headline numbers match the generated outputs. ✓")
+    print("All published numbers match the generated outputs.")
 
 
 def _check_sampled(readme: str) -> None:
@@ -177,7 +183,7 @@ def _check_stage2(readme: str) -> None:
         else:
             failures.append(f"  NOT FOUND: neural table row for {label}")
 
-    # Retrieval-ceiling table — the WHOLE curve (R@50/100/500/1000/2000), not just the last
+    # Retrieval-ceiling table - the WHOLE curve (R@50/100/500/1000/2000), not just the last
     # cell: the "ranking winners are the retrieval losers" argument rests on the shape.
     ceiling_cols = (50, 100, 500, 1000, 2000)
     section = readme[readme.index("| Retriever | R@50"):]
@@ -243,8 +249,15 @@ def _check_ablations(readme: str) -> None:
         failures.append("  NOT FOUND: SASRec-loss ablation row")
 
 
-def _check_seed_sensitivity(readme: str) -> None:
-    """The P1-5 seed-robustness table: mean and range of the three headline deltas."""
+def _check_seed_sensitivity(text: str) -> None:
+    """The P1-5 seed-robustness table: mean and range of the three headline deltas.
+
+    Lives in docs/EVALUATION.md, not the README: the README states the conclusion in prose
+    and the table itself is reference material.
+    """
+    if not text:
+        failures.append(f"  NOT FOUND: {EVALUATION_PATH} (seed-sensitivity table lives there)")
+        return
     deltas = {r["delta"]: r for r in read_csv("seed_sensitivity_deltas.csv")}
     rows = [
         (r"logQ on . off \(two-tower\)\s*\|\s*\*\*\+([\d.]+)\*\*\s*\|\s*\[\+([\d.]+),\s*\+([\d.]+)\]",
@@ -255,13 +268,13 @@ def _check_seed_sensitivity(readme: str) -> None:
          "lambdarank_minus_binary"),
     ]
     for pattern, key in rows:
-        m = re.search(pattern, readme)
+        m = re.search(pattern, text)
         if m:
-            check(f"seed {key} mean", num(m.group(1)), num(deltas[key]["mean"]), 3)
-            check(f"seed {key} min", num(m.group(2)), num(deltas[key]["min"]), 3)
-            check(f"seed {key} max", num(m.group(3)), num(deltas[key]["max"]), 3)
+            check(f"EVALUATION seed {key} mean", num(m.group(1)), num(deltas[key]["mean"]), 3)
+            check(f"EVALUATION seed {key} min", num(m.group(2)), num(deltas[key]["min"]), 3)
+            check(f"EVALUATION seed {key} max", num(m.group(3)), num(deltas[key]["max"]), 3)
         else:
-            failures.append(f"  NOT FOUND: seed-sensitivity row {key}")
+            failures.append(f"  NOT FOUND: seed-sensitivity row {key} in docs/EVALUATION.md")
 
 
 def _check_stage3(readme: str) -> None:
@@ -285,7 +298,7 @@ def _check_stage3(readme: str) -> None:
 
 
 def _check_paired(readme: str) -> None:
-    """Verify the paired-bootstrap intervals — including the ItemKNN-EASE result, which now
+    """Verify the paired-bootstrap intervals - including the ItemKNN-EASE result, which now
     *declines* to resolve a winner (the interval includes zero)."""
     if (OUTPUTS / "paired_ci_full.csv").exists():
         row = {r["comparison"]: r for r in read_csv("paired_ci_full.csv")}["itemknn_minus_ease"]
@@ -316,7 +329,7 @@ def _check_paired(readme: str) -> None:
 
 
 def _check_root_readme(full: dict, operational: dict) -> None:
-    """The portfolio *root* README's recsys headline must tell the same (corrected) story —
+    """The portfolio *root* README's recsys headline must tell the same (corrected) story -
     the landing page a hiring manager sees first (P0-2)."""
     if not ROOT_README_PATH.exists():
         failures.append(f"  NOT FOUND: root README at {ROOT_README_PATH}")
