@@ -32,8 +32,9 @@ doctor: $(VENV)/bin/activate ## Report the resolved configuration and what exist
 test: $(VENV)/bin/activate ## Run the test suite
 	$(VENV)/bin/pytest tests/ -v
 
-lint: $(VENV)/bin/activate ## Syntax errors and the full F rule class, matching the sibling projects
-	$(VENV)/bin/ruff check --select E9,F .
+lint: $(VENV)/bin/activate ## Lint against the rule set configured in pyproject.toml
+	$(VENV)/bin/ruff check .
+	$(VENV)/bin/ruff format --check .
 
 check-secrets: ## Scan every tracked file in the repo for anything credential-shaped
 	@python3 scripts/check_no_secrets.py --all

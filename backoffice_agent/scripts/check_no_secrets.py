@@ -45,7 +45,9 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "Azure storage connection string",
         # The marker is needed because this pattern matches its own source.
-        re.compile(r"(?i)DefaultEndpointsProtocol=.{0,200}?AccountKey="),  # pragma: allowlist secret
+        re.compile(
+            r"(?i)DefaultEndpointsProtocol=.{0,200}?AccountKey="  # pragma: allowlist secret
+        ),
     ),
 ]
 
@@ -90,6 +92,7 @@ def is_credential_value(value: str) -> bool:
         return False
     return looks_random(value)
 
+
 # Filenames that must never be staged at all, whatever is inside them.
 FORBIDDEN_PATHS: list[tuple[str, re.Pattern[str]]] = [
     ("environment file", re.compile(r"(^|/)\.env$")),
@@ -99,17 +102,30 @@ FORBIDDEN_PATHS: list[tuple[str, re.Pattern[str]]] = [
 # Binary and vendored content is skipped: scanning it is slow and every hit is
 # a false positive.
 SKIP_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".gz", ".tar",
-    ".whl", ".so", ".pyc", ".db", ".sqlite", ".sqlite3", ".parquet", ".npy",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".ico",
+    ".pdf",
+    ".zip",
+    ".gz",
+    ".tar",
+    ".whl",
+    ".so",
+    ".pyc",
+    ".db",
+    ".sqlite",
+    ".sqlite3",
+    ".parquet",
+    ".npy",
 }
 SKIP_DIR_PARTS = {".git", "node_modules", ".venv", "__pycache__", "corpus"}
 
 
 def _git(*args: str) -> str:
     """Run a git command from the repository root and return its output."""
-    return subprocess.run(
-        ["git", *args], capture_output=True, text=True, check=True
-    ).stdout
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
 def repo_root() -> Path:

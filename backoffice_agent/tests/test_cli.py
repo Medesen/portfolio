@@ -1,0 +1,108 @@
+"""The doctor command.
+
+Worth testing rather than eyeballing, because its whole job is to tell a broken
+setup apart from a broken idea before any money is spent. If it were wrong,
+it would be wrong at exactly the moment somebody is trying to work out why
+nothing works.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from backoffice import config
+from backoffice.cli import main
+
+FAKE_KEY = "sk-ant-" + "api03-x7Kd9mQ2vL4nR8tP1wZ6yB3cF5hJ0aS"
+
+
+@pytest.fixture
+def no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ANTHROPIC_API_KEY", "AZURE_FOUNDRY_API_KEY", "AZURE_FOUNDRY_RESOURCE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("BACKOFFICE_LLM_BACKEND", raising=False)
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_doctor_succeeds_with_nothing_configured(capsys: pytest.CaptureFixture[str]) -> None:
+    """It must work before setup exists, or it cannot diagnose that state."""
+    assert main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "not built yet" in out
+    assert "not chosen yet" in out
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_doctor_reports_presence_and_never_the_value(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A diagnostic that prints part of a key ends up pasted into a bug report."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    assert main(["doctor"]) == 0
+    out = capsys.readouterr().out
+
+    assert "ANTHROPIC_API_KEY        set" in out
+    assert FAKE_KEY not in out
+    for fragment in ("sk-ant", "x7Kd9mQ2", FAKE_KEY[-8:]):
+        assert fragment not in out
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_doctor_resolves_every_candidate_through_the_real_factory(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """So broken wiring surfaces here rather than halfway through a paid run."""
+    main(["doctor"])
+    out = capsys.readouterr().out
+    for candidate in (*config.BAKEOFF_CANDIDATES, config.DEV_MODEL):
+        assert candidate.label in out
+    assert "AnthropicClient" in out
+    assert "OpenAICompatibleClient" in out
+    assert "UNRESOLVED" not in out
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_doctor_flags_the_model_ids_as_unverified(capsys: pytest.CaptureFixture[str]) -> None:
+    """They came from documentation, not from a live resource. Saying so is
+    the difference between an assumption and a claim."""
+    main(["doctor"])
+    assert "assumptions until Stage 0" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_a_bad_backend_in_the_environment_exits_nonzero_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A config tool should not greet you with a stack trace."""
+    monkeypatch.setenv("BACKOFFICE_LLM_BACKEND", "openrouter")
+    assert main(["doctor"]) == 1
+    assert "configuration error" in capsys.readouterr().err
+
+
+def test_version_is_reported() -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+    assert exit_info.value.code == 0
+
+
+def test_an_unknown_command_is_refused() -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["teleport"])
+    assert exit_info.value.code != 0
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_doctor_still_prints_a_table_when_one_candidate_is_unwireable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Doctor is what you run when things are broken, so it has to survive
+    being broken. A crash here would hide every other row."""
+
+    def explode(*_args, **_kwargs):
+        raise ValueError("no adapter for that")
+
+    monkeypatch.setattr("backoffice.cli.build_client", explode)
+    assert main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "UNRESOLVED" in out
+    assert out.count("UNRESOLVED") == len(config.BAKEOFF_CANDIDATES) + 1

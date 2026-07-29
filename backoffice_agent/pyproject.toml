@@ -32,6 +32,40 @@ dev = [
 [project.scripts]
 backoffice = "backoffice.cli:main"
 
+[tool.ruff]
+# The sibling projects lint with `--select E9,F`, which catches syntax errors
+# and unused names and nothing else. That floor let a dead property, an
+# unreferenced helper and three untested code paths accumulate here inside a
+# single afternoon, so this project sets a wider set and records why.
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "F",    # pyflakes: unused imports and names
+    "E",    # pycodestyle errors, including line length
+    "W",    # pycodestyle warnings, including trailing whitespace
+    "I",    # import sorting
+    "UP",   # constructs made obsolete by the minimum Python version
+    "B",    # bugbear: likely bugs rather than style
+    "SIM",  # simplifiable code
+    "C4",   # comprehension and literal style
+    "RUF",  # ruff's own rules
+    "ARG",  # unused function arguments
+    "ERA",  # commented-out code, which is how dead code hides
+    "TID",  # tidy imports
+    "PL",   # pylint's port
+]
+ignore = [
+    # Fires on every assertion comparing to a number, which in test code is
+    # the assertion itself rather than a magic value worth naming.
+    "PLR2004",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Adapters legitimately take the full set of chat parameters.
+"src/backoffice/llm/*.py" = ["PLR0913"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
