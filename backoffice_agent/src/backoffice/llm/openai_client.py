@@ -1,0 +1,220 @@
+"""The OpenAI wire protocol, over Foundry or a local Ollama.
+
+Three of the four bake-off candidates are served this way, and Ollama exposes
+an OpenAI-compatible endpoint too, so the Stage 12 local arm is this same
+adapter pointed at localhost rather than a separate backend. That is worth
+saying out loud: the local arm being cheap to add is a property of the
+protocol, not evidence that a 3B model will cope with a nine-tool loop.
+
+Two differences from the Anthropic adapter are not cosmetic and are handled
+carefully below, because getting either wrong would corrupt published numbers
+rather than raise an error.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from backoffice.llm.base import LLMClient, MissingCredentialError
+from backoffice.llm.types import (
+    ChatResponse,
+    Message,
+    Role,
+    ToolCall,
+    ToolSpec,
+    Usage,
+)
+
+
+def _tool_schema(tool: ToolSpec) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": tool.parameters,
+        },
+    }
+
+
+def _to_wire(messages: list[Message], system: str | None) -> list[dict[str, Any]]:
+    """Translate neutral messages into this protocol's shape.
+
+    Difference one: the system prompt is a message here rather than a separate
+    top-level field, and tool results are their own role rather than user
+    turns. One neutral tool message therefore becomes several wire messages.
+    """
+    wire: list[dict[str, Any]] = []
+    if system:
+        wire.append({"role": "system", "content": system})
+
+    for message in messages:
+        if message.role is Role.TOOL:
+            wire.extend(
+                {
+                    "role": "tool",
+                    "tool_call_id": result.tool_call_id,
+                    "content": result.content,
+                }
+                for result in message.tool_results
+            )
+        elif message.role is Role.ASSISTANT:
+            entry: dict[str, Any] = {"role": "assistant", "content": message.content or None}
+            if message.tool_calls:
+                entry["tool_calls"] = [
+                    {
+                        "id": call.id,
+                        "type": "function",
+                        "function": {
+                            "name": call.name,
+                            "arguments": call.raw_arguments or json.dumps(call.arguments),
+                        },
+                    }
+                    for call in message.tool_calls
+                ]
+            wire.append(entry)
+        else:
+            wire.append({"role": "user", "content": message.content})
+    return wire
+
+
+class OpenAICompatibleClient(LLMClient):
+    """Talks the OpenAI protocol, whoever is actually serving it."""
+
+    def _build_client(self) -> Any:
+        # Imported on first use. See the note in anthropic_client.
+        from openai import OpenAI  # noqa: PLC0415
+
+        if self.spec.backend == "foundry":
+            if not self.settings.azure_foundry_resource:
+                raise MissingCredentialError(
+                    "AZURE_FOUNDRY_RESOURCE is not set, so there is no Foundry resource to call."
+                )
+            if not self.settings.azure_foundry_api_key:
+                raise MissingCredentialError("AZURE_FOUNDRY_API_KEY is not set.")
+            return OpenAI(
+                # See the note in anthropic_client: unwrapping a SecretStr is
+                # deliberate and greppable rather than accidental.
+                api_key=self.settings.azure_foundry_api_key.get_secret_value(),
+                base_url=self.settings.foundry_openai_base_url,
+                max_retries=self.max_retries,
+                timeout=self.timeout_s,
+            )
+
+        if self.spec.backend == "ollama":
+            # Ollama needs no credential but the SDK insists on a non-empty
+            # string, so this is a placeholder rather than a secret. It carries
+            # no allowlist marker on purpose: the checker does not flag it, and
+            # an unnecessary marker reads as a real key that someone excused.
+            return OpenAI(
+                api_key="ollama-needs-no-key",
+                base_url=f"{self.settings.ollama_host.rstrip('/')}/v1",
+                max_retries=self.max_retries,
+                timeout=self.timeout_s,
+            )
+
+        raise ValueError(
+            f"{type(self).__name__} cannot serve backend {self.spec.backend!r}; "
+            "it handles foundry and ollama."
+        )
+
+    def chat(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec] | None = None,
+        system: str | None = None,
+        max_tokens: int = 2048,
+        temperature: float = 0.0,
+    ) -> ChatResponse:
+        request: dict[str, Any] = {
+            "model": self.spec.model_id,
+            "max_completion_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": _to_wire(messages, system),
+        }
+        if tools:
+            request["tools"] = [_tool_schema(t) for t in tools]
+        if self.spec.extra_params:
+            # Where a reasoning-off setting lives for this family. Left empty
+            # until Stage 0 has established what each candidate actually needs.
+            request.update(self.spec.extra_params)
+
+        started = time.monotonic()
+        response = self.client.chat.completions.create(**request)
+        latency = time.monotonic() - started
+
+        choice = response.choices[0]
+        calls = tuple(self._to_tool_call(c) for c in (choice.message.tool_calls or []))
+        usage = self._to_usage(response.usage)
+
+        return ChatResponse(
+            text=choice.message.content or "",
+            tool_calls=calls,
+            stop_reason=choice.finish_reason or "",
+            usage=usage,
+            cost_usd=self.spec.cost_usd(usage),
+            latency_s=latency,
+            model_label=self.spec.label,
+        )
+
+    @staticmethod
+    def _to_tool_call(raw: Any) -> ToolCall:
+        """Difference two: arguments arrive as a JSON string, not an object.
+
+        So the model can emit something unparseable, and on a weak model it
+        will. That is captured rather than raised, because how a weak model
+        fails is the finding, not an inconvenience: "valid tool calls 40% of
+        the time, so the loop never got far enough to be wrong about policy"
+        says something, and a stack trace does not.
+        """
+        raw_arguments = raw.function.arguments or ""
+        try:
+            parsed = json.loads(raw_arguments) if raw_arguments else {}
+        except json.JSONDecodeError as exc:
+            return ToolCall(
+                id=raw.id,
+                name=raw.function.name,
+                raw_arguments=raw_arguments,
+                parse_error=f"arguments were not valid JSON: {exc}",
+            )
+        if not isinstance(parsed, dict):
+            return ToolCall(
+                id=raw.id,
+                name=raw.function.name,
+                raw_arguments=raw_arguments,
+                parse_error="arguments parsed to something other than an object",
+            )
+        return ToolCall(
+            id=raw.id,
+            name=raw.function.name,
+            arguments=parsed,
+            raw_arguments=raw_arguments,
+        )
+
+    @staticmethod
+    def _to_usage(raw: Any) -> Usage:
+        """Convert into the non-overlapping convention Usage requires.
+
+        This protocol reports total prompt tokens and then says how many of
+        those were cached, so the two overlap. Copying the numbers across
+        unchanged would bill every cache hit twice and quietly inflate every
+        cost figure the project publishes, with nothing to signal the error.
+        Subtracting is the whole job, and it is why Usage documents the
+        convention rather than leaving it to each adapter to guess.
+        """
+        if raw is None:
+            return Usage()
+        prompt_tokens = getattr(raw, "prompt_tokens", 0) or 0
+        details = getattr(raw, "prompt_tokens_details", None)
+        cached = (getattr(details, "cached_tokens", 0) or 0) if details else 0
+        return Usage(
+            input_tokens=max(prompt_tokens - cached, 0),
+            output_tokens=getattr(raw, "completion_tokens", 0) or 0,
+            cache_read_tokens=cached,
+            # This protocol has no separate cache-write count: writes are
+            # billed as ordinary input, so they are already inside the figure
+            # above and must not be counted again here.
+            cache_write_tokens=0,
+        )

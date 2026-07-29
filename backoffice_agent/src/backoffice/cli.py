@@ -12,6 +12,7 @@ import argparse
 import sys
 
 from backoffice import __version__, config
+from backoffice.llm import build_client
 
 
 def _cmd_doctor(_: argparse.Namespace) -> int:
@@ -54,6 +55,26 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
     print(
         "\nworkhorse model   "
         + (workhorse.label if workhorse else "not chosen yet (Stage 0 bake-off)")
+    )
+
+    # Resolving each candidate through the real factory rather than printing a
+    # table from the specs. It costs nothing, since no client is built until
+    # the first call, and it means a broken wiring shows up here instead of
+    # halfway through a paid bake-off run.
+    print("\nbake-off candidates")
+    print(f"  {'label':<24}{'backend':<10}{'api':<11}{'adapter':<24}$/Mtok in/out")
+    for candidate in (*config.BAKEOFF_CANDIDATES, config.DEV_MODEL):
+        try:
+            adapter = type(build_client(candidate, settings)).__name__
+        except ValueError as exc:
+            adapter = f"UNRESOLVED: {exc}"
+        price = f"{candidate.input_price_per_mtok:.2f} / {candidate.output_price_per_mtok:.2f}"
+        print(
+            f"  {candidate.label:<24}{candidate.backend:<10}{candidate.api:<11}{adapter:<24}{price}"
+        )
+    print(
+        "\n  Model IDs and the api column are assumptions until Stage 0 part 2\n"
+        "  confirms them against a live Foundry resource."
     )
     return 0
 
