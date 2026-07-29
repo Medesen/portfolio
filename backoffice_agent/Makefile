@@ -1,0 +1,50 @@
+.PHONY: help setup test lint doctor check-secrets hooks lock clean
+
+# Targets run against a local virtual environment rather than a container.
+# Docker arrives at Stage 13, together with the Azure job image. When it does,
+# every containerised target must list `build` as a prerequisite, or the
+# project silently tests whatever was in the tree at the last build and reports
+# green regardless. That was portfolio defect 6432866 and it hit all four
+# Docker projects at once.
+
+VENV := .venv
+PY := $(VENV)/bin/python
+PIP := $(VENV)/bin/pip
+
+help: ## Show this help
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
+
+$(VENV)/bin/activate: pyproject.toml
+	python3 -m venv $(VENV)
+	$(PIP) install --quiet --upgrade pip
+	$(PIP) install --quiet -e ".[dev]"
+	@touch $(VENV)/bin/activate
+
+setup: $(VENV)/bin/activate hooks ## Create the virtual environment and install the git hook
+	@echo
+	@echo "Setup complete. Next:"
+	@echo "  cp .env.example .env    then fill in a key"
+	@echo "  make doctor             report what is configured, contacts nothing"
+
+doctor: $(VENV)/bin/activate ## Report the resolved configuration and what exists on disk
+	@$(PY) -m backoffice.cli doctor
+
+test: $(VENV)/bin/activate ## Run the test suite
+	$(VENV)/bin/pytest tests/ -v
+
+lint: $(VENV)/bin/activate ## Syntax errors and the full F rule class, matching the sibling projects
+	$(VENV)/bin/ruff check --select E9,F .
+
+check-secrets: ## Scan every tracked file in the repo for anything credential-shaped
+	@python3 scripts/check_no_secrets.py --all
+
+hooks: ## Install the pre-commit hook that blocks credentials (once per clone)
+	@./scripts/install_hooks.sh
+
+lock: $(VENV)/bin/activate ## Regenerate requirements.lock from pyproject.toml (maintainer only)
+	$(PIP) install --quiet pip-tools
+	$(VENV)/bin/pip-compile --extra=dev --output-file=requirements.lock pyproject.toml
+
+clean: ## Remove the virtual environment and tooling caches
+	rm -rf $(VENV) .pytest_cache .ruff_cache
+	find . -name __pycache__ -type d -prune -exec rm -rf {} +

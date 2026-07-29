@@ -1,0 +1,33 @@
+[project]
+name = "backoffice-agent"
+version = "0.1.0"
+description = "When does autonomy pay for itself? Three systems of increasing autonomy run the same back-office tasks through the same tools, scored on what they did to a database rather than on what they said"
+requires-python = ">=3.10"
+dependencies = [
+    # Model access. anthropic ships the Microsoft Foundry client used for
+    # published runs as well as the first-party client used locally; openai is
+    # here for the non-Claude bake-off candidates, which Foundry serves over an
+    # OpenAI-compatible endpoint. Confirmed against Foundry at Stage 0 part 2.
+    "anthropic>=0.120",
+    "openai>=2.50",
+    # Reads the gitignored .env for local development. The Azure job does not
+    # use it: there the key comes from Key Vault via a managed identity.
+    "python-dotenv>=1.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",  # CI enforces a coverage floor; see the workflow for the number
+    "ruff",
+]
+
+[project.scripts]
+backoffice = "backoffice.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/backoffice"]
