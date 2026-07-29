@@ -54,6 +54,7 @@ pluggy==1.6.0
 pydantic==2.13.4
     # via
     #   anthropic
+    #   backoffice-agent (pyproject.toml)
     #   openai
 pydantic-core==2.46.4
     # via pydantic

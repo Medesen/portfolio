@@ -1,16 +1,17 @@
-"""Config is small, but three things in it are load-bearing enough to pin down.
+"""The fixed values, and reading the environment.
 
-A silently wrong backend name, a placeholder workhorse that becomes the answer
-by accident, and a bake-off field that drifts away from the go/no-go rule are
-all failures that show up much later as a confusing result rather than as an
-error.
+Schema behaviour lives in test_config_models.py. What is left here is the
+project's actual settings: the candidate list, the pass mark, the paths, and
+the one function that turns environment variables into a validated Settings.
 """
 
 from __future__ import annotations
 
 import pytest
+from pydantic import SecretStr, ValidationError
 
 from backoffice import config
+from backoffice.config_models import SUPPORTED_ROUTES
 
 
 def test_paths_hang_off_the_project_root() -> None:
@@ -45,42 +46,77 @@ def test_candidate_labels_are_unique() -> None:
     assert len(labels) == len(set(labels))
 
 
-def test_candidates_carry_prices_and_the_date_they_were_checked() -> None:
-    for candidate in config.BAKEOFF_CANDIDATES:
-        assert candidate.input_price_per_mtok > 0
-        assert candidate.output_price_per_mtok > 0
-        assert candidate.price_checked, f"{candidate.label} has no price date"
+def test_every_candidate_has_a_route_that_exists() -> None:
+    for candidate in (*config.BAKEOFF_CANDIDATES, config.DEV_MODEL):
+        assert (candidate.backend, candidate.api) in SUPPORTED_ROUTES
+
+
+def test_the_dev_model_runs_locally_and_the_candidates_do_not() -> None:
+    """The dev/prod split, asserted rather than described.
+
+    Published numbers come from the Azure job; development runs locally for
+    fast feedback. If a candidate ever pointed at the local path, a published
+    figure could silently have come from the wrong place.
+    """
+    assert config.DEV_MODEL.backend == "direct"
+    assert all(c.backend == "foundry" for c in config.BAKEOFF_CANDIDATES)
 
 
 def test_validity_floor_is_the_agreed_number() -> None:
     assert config.TOOL_CALL_VALIDITY_FLOOR == 0.95
 
 
-def test_unknown_backend_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BACKOFFICE_LLM_BACKEND", "openrouter")
-    with pytest.raises(ValueError, match="expected one of"):
-        config.load_settings()
+# --- reading the environment ------------------------------------------------
 
 
 def test_backend_defaults_to_direct_for_local_development(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("BACKOFFICE_LLM_BACKEND", raising=False)
-    assert config.load_settings(env_file=config.PROJECT_ROOT / "nonexistent").backend == "direct"
+    settings = config.load_settings(env_file=config.PROJECT_ROOT / "nonexistent")
+    assert settings.backend == "direct"
 
 
-def test_foundry_endpoint_is_built_from_the_resource_name(
+def test_unknown_backend_in_the_environment_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BACKOFFICE_LLM_BACKEND", "openrouter")
+    with pytest.raises(ValidationError):
+        config.load_settings()
+
+
+def test_backend_is_read_case_and_whitespace_insensitively(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trailing space in a .env file is invisible and would otherwise fail."""
+    monkeypatch.setenv("BACKOFFICE_LLM_BACKEND", "  Foundry ")
+    assert config.load_settings().backend == "foundry"
+
+
+def test_keys_arrive_from_the_environment_as_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    value = "sk-ant-" + "api03-x7Kd9mQ2vL4nR8tP1wZ6yB3cF5hJ0aS"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", value)
+    settings = config.load_settings()
+    assert isinstance(settings.anthropic_api_key, SecretStr)
+    assert value not in repr(settings)
+    assert settings.anthropic_api_key.get_secret_value() == value
+
+
+def test_an_empty_variable_is_treated_as_absent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A .env with `ANTHROPIC_API_KEY=` and nothing after it is not a key.
+
+    Without this, the missing-credential check further down would pass and the
+    failure would arrive as a rejection from the provider instead.
+    """
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    assert config.load_settings().anthropic_api_key is None
+
+
+def test_foundry_base_url_is_built_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("BACKOFFICE_LLM_BACKEND", "foundry")
     monkeypatch.setenv("AZURE_FOUNDRY_RESOURCE", "example-resource")
-    settings = config.load_settings()
-    assert settings.foundry_endpoint == (
-        "https://example-resource.services.ai.azure.com/anthropic/v1"
+    assert config.load_settings().foundry_openai_base_url == (
+        "https://example-resource.services.ai.azure.com/openai/v1"
     )
-
-
-def test_foundry_endpoint_is_none_without_a_resource(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BACKOFFICE_LLM_BACKEND", "foundry")
-    monkeypatch.delenv("AZURE_FOUNDRY_RESOURCE", raising=False)
-    assert config.load_settings().foundry_endpoint is None

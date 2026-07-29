@@ -1,0 +1,194 @@
+"""Config schemas. Pydantic models are the single source of truth.
+
+Pydantic is a validation library: you declare what a setting is supposed to
+look like and it refuses values that are not, with a readable message naming
+the offending field. That matters more here than in an ordinary project,
+because a bad setting is not caught by a crash. It is caught by a sweep that
+runs to completion, costs real money and answers a slightly different question
+from the one you asked, with nothing anywhere signalling it.
+
+At Stage 1 these models get registered with Hydra, which composes settings from
+YAML files plus command-line overrides and can run every combination of a
+sweep. The split of labour is the one `config_driven_ml` uses: Pydantic owns
+schema and defaults, Hydra owns composition, and the composed result is
+validated exactly once at the boundary so that commands receive a typed model
+rather than a loose bag of values.
+
+**The hard boundary in this file: no credential may ever appear in a model that
+Hydra composes.** Hydra writes the composed config to disk with every run, and
+this project deliberately commits its outputs so a reader can verify the
+published numbers without running anything. A key placed in a composed config
+therefore travels: config -> snapshot -> outputs/ -> git history -> public
+repository. Two good practices, each doing exactly its job, arriving at the one
+outcome the first commit of this project exists to prevent.
+
+So credentials live in Settings, which is read from the environment and is
+deliberately absent from HYDRA_FACING_MODELS below. A test enforces that.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+
+if TYPE_CHECKING:  # pragma: no cover
+    # Type-checking only, so nothing is imported at runtime and the two
+    # packages stay free to import each other in either order.
+    from backoffice.llm.types import Usage
+
+Backend = Literal["foundry", "direct", "ollama"]
+WireProtocol = Literal["anthropic", "openai"]
+
+# extra="forbid" makes an unrecognised setting name a hard error rather than a
+# silently ignored one. This is the whole point of a validation layer: a
+# mistyped override has to fail loudly, because the alternative is a paid run
+# that quietly used the default and produced numbers that look fine.
+_STRICT = ConfigDict(
+    extra="forbid",
+    frozen=True,
+    # Pydantic reserves names beginning with `model_` for its own use and warns
+    # about fields that use them. In a project whose settings are largely about
+    # AI models, `model_id` is the honest name for the field, so the protection
+    # is switched off rather than the field contorted around it.
+    protected_namespaces=(),
+)
+
+# Which combinations of "where it runs" and "which protocol it speaks" are
+# allowed. Declared once, here, because these two facts come apart: Microsoft
+# Foundry hosts Claude over an Anthropic-shaped endpoint and most of the rest
+# of its catalogue over an OpenAI-shaped one, so the service alone does not
+# determine the protocol.
+#
+# This table is policy, saying what is permitted. The adapters in
+# backoffice.llm each carry their own check, which is implementation, saying
+# what is actually built. They are allowed to disagree: adding a row here
+# before writing the adapter gives a clear error from the adapter rather than a
+# confusing one from the network.
+SUPPORTED_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("foundry", "anthropic"),  # Claude on Microsoft Foundry. Published runs.
+        ("foundry", "openai"),  # the rest of the Foundry catalogue.
+        ("direct", "anthropic"),  # the first-party API. Local development only.
+        ("ollama", "openai"),  # a model on this machine; Ollama speaks this protocol.
+    }
+)
+
+
+class ModelSpec(BaseModel):
+    """One model, as this project talks to it.
+
+    `label` is our short name and is what appears in results tables. `model_id`
+    is whatever the provider calls it, which is not stable across providers for
+    the same underlying model.
+
+    `reasoning` records whether the model plans across several internal steps
+    before answering. It must be False for the workhorse. A reasoning model in
+    S0 plans internally inside its single call, so S0 stops being genuinely
+    single-step and the gap between S0 and S2 closes for reasons that have
+    nothing to do with control flow, which is the one thing the experiment
+    varies. Reasoning does not sit beside the signal as noise; it leaks into it.
+
+    Prices are per million tokens, so cost per successful task can be computed
+    from token counts without a second lookup. They move, so `price_checked`
+    records when they were last confirmed and is a real date rather than a
+    string, which rejects 2026-13-45 rather than storing it.
+    """
+
+    model_config = _STRICT
+
+    label: str = Field(min_length=1)
+    backend: Backend
+    api: WireProtocol
+    model_id: str = Field(min_length=1)
+    reasoning: bool
+
+    input_price_per_mtok: float = Field(gt=0)
+    output_price_per_mtok: float = Field(gt=0)
+    price_checked: date
+
+    # What a cached input token costs relative to a fresh one. Defaults are the
+    # published Anthropic ratios. A read must be cheaper than a fresh token or
+    # caching would be pointless, and a write dearer or there would be nothing
+    # to trade off, so the bounds encode that rather than trusting the numbers.
+    cache_read_multiplier: float = Field(default=0.1, ge=0, lt=1)
+    cache_write_multiplier: float = Field(default=1.25, ge=1)
+
+    # Passed straight through to the provider. Mainly holds whatever each model
+    # needs in order to have reasoning switched off, which differs by family
+    # and is not worth guessing before Stage 0 has talked to them.
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _route_must_be_supported(self) -> ModelSpec:
+        if (self.backend, self.api) not in SUPPORTED_ROUTES:
+            supported = ", ".join(f"{b}+{a}" for b, a in sorted(SUPPORTED_ROUTES))
+            raise ValueError(
+                f"{self.label}: no route for backend={self.backend!r} speaking "
+                f"api={self.api!r}. Supported: {supported}."
+            )
+        return self
+
+    def cost_usd(self, usage: Usage) -> float:
+        """Money for one call, from normalised token counts.
+
+        Normalised means the three input counts do not overlap, which is what
+        `backoffice.llm.types.Usage` guarantees and each adapter is responsible
+        for delivering. Getting that wrong would double-count cache hits and
+        quietly inflate every cost figure the project publishes.
+        """
+        per_input_token = self.input_price_per_mtok / 1_000_000
+        per_output_token = self.output_price_per_mtok / 1_000_000
+        return (
+            usage.input_tokens * per_input_token
+            + usage.cache_read_tokens * per_input_token * self.cache_read_multiplier
+            + usage.cache_write_tokens * per_input_token * self.cache_write_multiplier
+            + usage.output_tokens * per_output_token
+        )
+
+
+class Settings(BaseModel):
+    """Credentials and machine-specific addresses, read from the environment.
+
+    Deliberately NOT in HYDRA_FACING_MODELS. See the note at the top of this
+    file: anything Hydra composes is written to disk with every run, and this
+    project commits its run outputs on purpose.
+
+    The keys are `SecretStr`, a Pydantic type whose printed form is a row of
+    asterisks. So a stray print, a log line, an exception traceback or an
+    accidental dump cannot leak the value. Getting at the real string requires
+    an explicit `.get_secret_value()`, which makes every place that handles a
+    raw credential greppable in one command.
+    """
+
+    model_config = _STRICT
+
+    backend: Backend = "direct"
+    azure_foundry_resource: str | None = None
+    azure_foundry_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+    ollama_host: str = "http://localhost:11434"
+
+    @property
+    def foundry_openai_base_url(self) -> str | None:
+        """The address for Foundry models served over the OpenAI protocol.
+
+        Only this one is built by hand. The Anthropic client takes `resource=`
+        and assembles its own address, so there is deliberately no matching
+        property for it: an unused second copy would drift, and a probe showed
+        it already had. The earlier `foundry_endpoint` property returned
+        `.../anthropic/v1`, whereas the SDK actually uses `.../anthropic/`.
+        Nothing consumed it, so nothing broke, and nothing would have until
+        somebody trusted it.
+        """
+        if not self.azure_foundry_resource:
+            return None
+        return f"https://{self.azure_foundry_resource}.services.ai.azure.com/openai/v1"
+
+
+# Models that Hydra will compose at Stage 1, and which therefore end up in the
+# config snapshot written beside every run. Adding a model here without adding
+# it to this tuple is harmless; adding a credential-shaped field to anything in
+# this tuple is not, and a test refuses it.
+HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec,)

@@ -13,6 +13,13 @@ dependencies = [
     # Reads the gitignored .env for local development. The Azure job does not
     # use it: there the key comes from Key Vault via a managed identity.
     "python-dotenv>=1.2",
+    # Config validation. Both SDKs above already pull pydantic in, but it is
+    # declared explicitly because it is imported directly: leaning on it
+    # arriving as somebody else's dependency means the project breaks the day
+    # one of them drops it, for a reason unrelated to anything we wrote.
+    # Hydra joins this at Stage 1, when the first command with real knobs on it
+    # exists. Adding it now would only wrap a diagnostic that prints.
+    "pydantic>=2.7",
 ]
 
 [project.optional-dependencies]

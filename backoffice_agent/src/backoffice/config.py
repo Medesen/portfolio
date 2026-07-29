@@ -14,13 +14,23 @@ The dividing line this file draws, and the reason it exists:
 
 If a setting ever needs to move from the second group to the first, that is a
 signal it stopped being an experimental condition, so think before doing it.
+
+The schemas themselves live in `config_models.py`, separately, because at
+Stage 1 they get registered with Hydra for composition and sweeps and that
+registration belongs next to the models. This file holds the fixed values and
+the one function that reads the environment.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
 from pathlib import Path
+
+# Imported for this module's own use, not re-exported. Schemas are imported
+# from backoffice.config_models directly, matching config_driven_ml. A facade
+# here would give every schema two import paths for no gain, and a half-built
+# facade, some names forwarded and some not, is worse than either.
+from backoffice.config_models import ModelSpec, Settings
 
 # Resolved from this file's own location rather than the working directory, so
 # it does not matter where a command is run from. Note the matching entry in
@@ -38,39 +48,6 @@ DATABASE_PATH = DATA_DIR / "backoffice.db"
 # so it is a condition rather than a convenience.
 SEED = 20260729
 
-
-@dataclass(frozen=True)
-class ModelSpec:
-    """One model, as this project talks to it.
-
-    `label` is our short name for it and is what appears in results tables.
-    `model_id` is whatever the provider calls it, which is not stable across
-    providers for the same underlying model.
-
-    `reasoning` records whether the model plans internally across several steps
-    before answering. It must be False for the workhorse. A reasoning model in
-    S0 plans internally inside its single call, so S0 stops being genuinely
-    single-step and the gap between S0 and S2 closes for reasons that have
-    nothing to do with control flow, which is the one thing the experiment
-    varies. Reasoning does not sit beside the signal as noise; it leaks into it.
-
-    Prices are per million tokens and exist so cost per successful task can be
-    computed from token counts without a second lookup. They move, so they
-    carry the date they were checked.
-    """
-
-    label: str
-    backend: str
-    model_id: str
-    reasoning: bool
-    input_price_per_mtok: float
-    output_price_per_mtok: float
-    price_checked: str
-
-
-# The Stage 0 bake-off field. Every candidate can call tools and can have
-# internal reasoning switched off or does not have it at all.
-#
 # The go/no-go rule, written down before any numbers exist so a weak model
 # cannot be talked into acceptability afterwards: anything below 95% tool-call
 # validity is disqualified as the workhorse. A model emitting malformed calls
@@ -80,10 +57,17 @@ class ModelSpec:
 # its failure mechanism is the interesting part.
 TOOL_CALL_VALIDITY_FLOOR = 0.95
 
+# UNVERIFIED until Stage 0 part 2, and deliberately marked as such: the exact
+# model_id strings, and which of the two wire protocols Foundry serves each
+# candidate over, are assumptions from documentation rather than things this
+# project has observed. Regional availability moves too. Confirm all three
+# against a live resource before reading anything into a bake-off result, and
+# correct these entries in place rather than working around them.
 BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     ModelSpec(
         label="gpt-5-nano",
         backend="foundry",
+        api="openai",
         model_id="gpt-5-nano",
         reasoning=False,
         input_price_per_mtok=0.05,
@@ -93,6 +77,7 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     ModelSpec(
         label="deepseek-v4-flash",
         backend="foundry",
+        api="openai",
         model_id="deepseek-v4-flash",
         reasoning=False,
         input_price_per_mtok=0.14,
@@ -102,6 +87,7 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     ModelSpec(
         label="gemini-3.1-flash-lite",
         backend="foundry",
+        api="openai",
         model_id="gemini-3.1-flash-lite",
         reasoning=False,
         input_price_per_mtok=0.25,
@@ -111,6 +97,7 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     ModelSpec(
         label="claude-haiku-4.5",
         backend="foundry",
+        api="anthropic",
         model_id="claude-haiku-4-5",
         reasoning=False,
         input_price_per_mtok=1.00,
@@ -119,57 +106,56 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     ),
 )
 
+# The local-development twin of the Claude candidate. Same model, same wire
+# protocol, reached through the first-party API instead of Foundry, which is
+# the dev half of the dev/prod split: seconds of feedback while building,
+# rather than a container upload per attempt.
+DEV_MODEL = ModelSpec(
+    label="claude-haiku-4.5-direct",
+    backend="direct",
+    api="anthropic",
+    model_id="claude-haiku-4-5",
+    reasoning=False,
+    input_price_per_mtok=1.00,
+    output_price_per_mtok=5.00,
+    price_checked="2026-07-29",
+)
+
 # Set once the bake-off has run. Left as None on purpose: the workhorse is a
 # measurement, not a guess, and a placeholder here would quietly become the
 # answer. Stage 0 fills it in and the README states which one won and why.
 WORKHORSE: ModelSpec | None = None
 
 
-@dataclass(frozen=True)
-class Settings:
-    """Everything read from the environment, resolved once."""
-
-    backend: str
-    azure_foundry_resource: str | None
-    azure_foundry_api_key: str | None
-    anthropic_api_key: str | None
-    ollama_host: str
-
-    @property
-    def foundry_endpoint(self) -> str | None:
-        if not self.azure_foundry_resource:
-            return None
-        return f"https://{self.azure_foundry_resource}.services.ai.azure.com/anthropic/v1"
-
-
-VALID_BACKENDS = ("foundry", "direct", "ollama")
-
-
 def load_settings(env_file: Path | None = None) -> Settings:
     """Read settings from the environment, loading a .env file if one exists.
 
     Real environment variables win over the file. That is what makes the Azure
-    job work unchanged: it has no .env at all and gets its key injected from
-    Key Vault, so there is nothing to override.
+    job work unchanged: it has no .env at all and gets its credential injected
+    from Azure, so there is nothing to override.
+
+    Validation is Pydantic's job rather than this function's. An unrecognised
+    backend name is refused by the Literal type on the field, with a message
+    naming what was expected.
     """
     try:
-        from dotenv import load_dotenv
+        # Imported here, not at module level, so the project still runs if
+        # python-dotenv is absent: the Azure job has no .env to read.
+        from dotenv import load_dotenv  # noqa: PLC0415
     except ImportError:  # pragma: no cover - only when deps are not installed
         pass
     else:
         load_dotenv(env_file or PROJECT_ROOT / ".env", override=False)
 
-    backend = os.environ.get("BACKOFFICE_LLM_BACKEND", "direct").strip().lower()
-    if backend not in VALID_BACKENDS:
-        raise ValueError(
-            f"BACKOFFICE_LLM_BACKEND is {backend!r}, expected one of {VALID_BACKENDS}. "
-            "See .env.example."
-        )
+    def _get(name: str) -> str | None:
+        return os.environ.get(name) or None
 
-    return Settings(
-        backend=backend,
-        azure_foundry_resource=os.environ.get("AZURE_FOUNDRY_RESOURCE") or None,
-        azure_foundry_api_key=os.environ.get("AZURE_FOUNDRY_API_KEY") or None,
-        anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY") or None,
-        ollama_host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
+    return Settings.model_validate(
+        {
+            "backend": (os.environ.get("BACKOFFICE_LLM_BACKEND") or "direct").strip().lower(),
+            "azure_foundry_resource": _get("AZURE_FOUNDRY_RESOURCE"),
+            "azure_foundry_api_key": _get("AZURE_FOUNDRY_API_KEY"),
+            "anthropic_api_key": _get("ANTHROPIC_API_KEY"),
+            "ollama_host": os.environ.get("OLLAMA_HOST") or "http://localhost:11434",
+        }
     )
