@@ -1,0 +1,32 @@
+# Secrets. This file is committed before any .env exists, deliberately: a key
+# committed even once is compromised permanently, because deleting the file
+# leaves the value in the git history where it can be read back out. The root
+# .gitignore also covers .env; this is the local belt to that braces, so the
+# rule survives the directory being moved or the project being extracted.
+# Second line of defence: scripts/check_no_secrets.py, run by a git hook.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+build/
+dist/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Evaluation artifacts. Default to not committed, then allow specific files
+# back in as they become canonical, which is the recsys_two_stage pattern.
+# The allow-list starts empty because no outputs exist yet; it grows from
+# Stage 5. Forgetting to add one here is caught at Stage 13, because
+# check_readme.py verifies every published number against a committed file
+# and fails when the file is absent.
+outputs/*
