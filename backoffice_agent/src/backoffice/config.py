@@ -76,28 +76,49 @@ TOOL_CALL_VALIDITY_FLOOR = 0.95
 # on 2026-07-30, including the capitalisation of DeepSeek-V4-Flash, which
 # this file previously had wrong.
 #
-# STILL UNVERIFIED, marked here rather than quietly assumed:
-#   - Prices. Foundry bills these models through the Marketplace, so no token
-#     meter exists in the CLI or the retail-price API. The figures below are
-#     the publishers' published rates as at price_checked. Read the real ones
-#     from the Foundry portal model pages before running anything, and
-#     correct these entries in place.
-#   - Cache multipliers. All three entries sit on the Anthropic-ratio
-#     defaults; no provider-specific figure has been confirmed.
-#   - The api column for DeepSeek-V4-Flash and Kimi-K2.6. The catalogue's
-#     `format` field names the publisher, not the protocol. OpenAI protocol
-#     is the sensible assumption, since Foundry serves both through an
-#     OpenAI-compatible endpoint, and it stays an assumption until one real
-#     call to each has succeeded.
-#   - Whether Kimi K2.6 reasons internally, and whether that can be switched
-#     off, which the design requires. Settle from its Foundry model page.
+# Prices were read from Microsoft's own pricing pages on 2026-07-30, per
+# model: the Azure OpenAI pricing page for gpt-5-mini, the Foundry Models
+# pricing page for DeepSeek, and the Foundry blog's pricing table for Kimi.
+# All are the Global serverless rates, which is what our deployments use.
+# The read earned its keep: DeepSeek's Foundry rate ($0.19 / $0.51) is well
+# above DeepSeek's own first-party rate ($0.14 / $0.28), so a vendor's page
+# is not a substitute for the platform's. Cache-read multipliers are each
+# page's cached-input price over its input price; no page lists any
+# cache-write price, so writes bill as plain input and the multiplier is 1.
+#
+# PROBED ON THE WIRE, 2026-07-30, four runs of scripts/probe_models.py,
+# $0.0021 in total. Everything below is a wire-verified fact rather than an
+# assumption:
+#   - The wire protocol: all three candidates complete full round trips
+#     through our adapter, speaking the OpenAI protocol.
+#   - gpt-5-mini refuses temperature 0: "only the default (1) value is
+#     supported". Its entry pins temperature to 1 via extra_params, and the
+#     README must state it as an experimental condition, because this arm
+#     cannot be run at temperature 0 while the other two can. With that fix
+#     and reasoning_effort minimal it answers in 11 output tokens, where
+#     the platform-default arm of the same probe spent 64 hidden reasoning
+#     tokens, so the off switch demonstrably works. Defaults spent 0 on two
+#     other runs: the number varies per call, hence the bake-off logs it.
+#   - Kimi K2.6 reasons by default: reasoning_content, a hidden thinking
+#     transcript, 44 to 84 billed output tokens to produce a four-character
+#     answer. Foundry's gateway REJECTS Moonshot's documented off switch
+#     with: Unrecognized request argument supplied: thinking. But
+#     reasoning_effort travels through the gateway to Kimi's serving stack,
+#     which named its accepted vocabulary in a validation error: none, low,
+#     medium, high, max. reasoning_effort="none" was then verified: no
+#     reasoning_content, 3 billed output tokens against 84 at defaults in
+#     the same run. The switch lives in extra_params below; losing it would
+#     silently reintroduce hidden reasoning, so a test pins it.
+#   - DeepSeek-V4-Flash is clean: temperature 0 accepted, no reasoning
+#     evidence seen. Its first-call latency varies widely across runs (8.4,
+#     5.6, 1.0, 5.3 seconds for a three-token reply); cause unknown, worth
+#     watching at the bake-off where wall-clock is a real metric.
 BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     # Stand-in for gpt-5-nano, the model the plan wanted, which carries zero
     # quota on a new subscription. If a later quota request succeeds, deploy
     # nano and swap this entry back; if not, the README says the cheapest
-    # OpenAI tier was unavailable rather than untested. The price is OpenAI's
-    # published first-party rate; one aggregator lists Azure at half of it,
-    # so the portal read may well move this entry, in a pleasant direction.
+    # OpenAI tier was unavailable rather than untested. An aggregator's claim
+    # that Azure charges half of OpenAI's rate was checked and is wrong.
     ModelSpec(
         label="gpt-5-mini",
         backend="foundry",
@@ -107,23 +128,41 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
         input_price_per_mtok=0.25,
         output_price_per_mtok=2.00,
         price_checked="2026-07-30",
+        cache_read_multiplier=0.1,  # cached input $0.025 against $0.25
+        cache_write_multiplier=1.0,
+        extra_params={
+            # Probe, 2026-07-30: this model refuses any temperature but the
+            # default 1, so the adapter's temperature=0 is overridden here.
+            "temperature": 1,
+            # The reasoning-off condition for the GPT-5 family. Verified on
+            # the second probe run: accepted, clean round trip, zero
+            # reasoning tokens reported. The bake-off still logs reasoning
+            # tokens per call, because a trivial prompt proves little about
+            # behaviour on real tasks.
+            "reasoning_effort": "minimal",
+        },
     ),
-    # Cheapest output by a distance. The capitalisation is the deployment
-    # name's, and it matters.
+    # Cheapest output by a distance, even after the platform's markup over
+    # DeepSeek's own rate. The capitalisation is the deployment name's, and
+    # it matters.
     ModelSpec(
         label="DeepSeek-V4-Flash",
         backend="foundry",
         api="openai",
         model_id="DeepSeek-V4-Flash",
         reasoning=False,
-        input_price_per_mtok=0.14,
-        output_price_per_mtok=0.28,
-        price_checked="2026-07-29",
+        input_price_per_mtok=0.19,
+        output_price_per_mtok=0.51,
+        price_checked="2026-07-30",
+        cache_read_multiplier=0.028 / 0.19,  # cached input $0.028
+        cache_write_multiplier=1.0,
     ),
     # Replaces Gemini: Moonshot AI, a third publisher, and one of the few
     # non-OpenAI models carrying Foundry's agentsV2 flag. Not cheap-tier:
-    # Moonshot's published rate is Haiku-class, which settles half of the
-    # caveat PLAN.md holds against it. The reasoning half is still open.
+    # Foundry's own table confirms a Haiku-class rate. It reasons by
+    # default; the verified off switch sits in extra_params, so as
+    # configured here it does not reason and the flag is honestly False.
+    # The probe block above records the trail that found the switch.
     ModelSpec(
         label="Kimi-K2.6",
         backend="foundry",
@@ -133,6 +172,16 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
         input_price_per_mtok=0.95,
         output_price_per_mtok=4.00,
         price_checked="2026-07-30",
+        cache_read_multiplier=0.16 / 0.95,  # cached input $0.16
+        cache_write_multiplier=1.0,
+        extra_params={
+            # The off switch Kimi's own serving stack named, verified on
+            # 2026-07-30: with it, reasoning_content disappears and the
+            # probe reply bills 3 output tokens against 84 at defaults.
+            # Moonshot's documented switch ("thinking") is rejected by
+            # Foundry's gateway, so this is the one way to turn it off.
+            "reasoning_effort": "none",
+        },
     ),
 )
 

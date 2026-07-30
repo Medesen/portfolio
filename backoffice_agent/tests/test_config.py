@@ -30,15 +30,31 @@ def test_workhorse_is_unset_until_the_bakeoff_has_run() -> None:
     assert config.WORKHORSE is None
 
 
-def test_no_candidate_reasons_internally() -> None:
+def test_reasoning_flags_match_what_the_probe_established() -> None:
     """The whole experiment varies control flow and nothing else.
 
     A reasoning model plans across several internal steps inside a single call,
     so S0 would stop being genuinely single-step and the S0-to-S2 gap would
-    close for reasons unrelated to autonomy.
+    close for reasons unrelated to autonomy. The 2026-07-30 probes found Kimi
+    K2.6 reasons by default and then verified its off switch, so every
+    candidate is configured not to reason. Changing a flag here requires a
+    probe result, not an edit.
     """
-    reasoning = [c.label for c in config.BAKEOFF_CANDIDATES if c.reasoning]
-    assert reasoning == [], f"these would contaminate the signal: {reasoning}"
+    reasoning = {c.label for c in config.BAKEOFF_CANDIDATES if c.reasoning}
+    assert reasoning == set()
+
+
+def test_default_reasoners_carry_their_verified_off_switch() -> None:
+    """Two candidates reason unless told not to, and the telling is config.
+
+    Both settings were verified on the wire on 2026-07-30. Dropping either
+    would silently reintroduce hidden reasoning: the flag above would still
+    read False, the numbers would quietly change, and nothing would error.
+    """
+    by_label = {c.label: c for c in config.BAKEOFF_CANDIDATES}
+    assert by_label["Kimi-K2.6"].extra_params.get("reasoning_effort") == "none"
+    assert by_label["gpt-5-mini"].extra_params.get("reasoning_effort") == "minimal"
+    assert by_label["gpt-5-mini"].extra_params.get("temperature") == 1
 
 
 def test_candidate_labels_are_unique() -> None:

@@ -62,11 +62,12 @@ def test_doctor_resolves_every_candidate_through_the_real_factory(
 
 
 @pytest.mark.usefixtures("no_credentials")
-def test_doctor_flags_what_is_still_unverified(capsys: pytest.CaptureFixture[str]) -> None:
-    """Prices and the wire protocol still come from documentation, not from a
-    live call. Saying so is the difference between an assumption and a claim."""
+def test_doctor_reports_the_verification_state(capsys: pytest.CaptureFixture[str]) -> None:
+    """The line between wire-verified fact and open assumption moved four
+    times in one day. Doctor states where it stands, so a reader does not
+    have to reconstruct it from probe transcripts."""
     main(["doctor"])
-    assert "Still assumptions" in capsys.readouterr().out
+    assert "confirmed on the wire" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("no_credentials")

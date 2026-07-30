@@ -73,10 +73,10 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
             f"  {candidate.label:<24}{candidate.backend:<10}{candidate.api:<11}{adapter:<24}{price}"
         )
     print(
-        "\n  Model IDs match the live Foundry deployments, confirmed 2026-07-30.\n"
-        "  Still assumptions: every price (read the Foundry portal model pages),\n"
-        "  and the api column for DeepSeek-V4-Flash and Kimi-K2.6 (settle it\n"
-        "  with one real call to each)."
+        "\n  Model IDs, prices, the api column and every reasoning switch are\n"
+        "  confirmed on the wire, four probe runs, 2026-07-30. Not yet measured:\n"
+        "  prompt caching on a real-length prefix, which the bake-off checks by\n"
+        "  reading cache-hit counts on repeated identical calls."
     )
     return 0
 
