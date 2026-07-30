@@ -68,8 +68,10 @@ _STRICT = ConfigDict(
 # confusing one from the network.
 SUPPORTED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
-        ("foundry", "anthropic"),  # Claude on Microsoft Foundry. Published runs.
-        ("foundry", "openai"),  # the rest of the Foundry catalogue.
+        ("foundry", "anthropic"),  # Claude on Foundry. No candidate uses it since
+        # 2026-07-30, but the adapter exists and PLAN.md 3.0.1's fallback (a
+        # Claude Sonnet, if every candidate fails the validity floor) would.
+        ("foundry", "openai"),  # the rest of the catalogue. All three candidates.
         ("direct", "anthropic"),  # the first-party API. Local development only.
         ("ollama", "openai"),  # a model on this machine; Ollama speaks this protocol.
     }

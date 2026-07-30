@@ -73,8 +73,10 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
             f"  {candidate.label:<24}{candidate.backend:<10}{candidate.api:<11}{adapter:<24}{price}"
         )
     print(
-        "\n  Model IDs and the api column are assumptions until Stage 0 part 2\n"
-        "  confirms them against a live Foundry resource."
+        "\n  Model IDs match the live Foundry deployments, confirmed 2026-07-30.\n"
+        "  Still assumptions: every price (read the Foundry portal model pages),\n"
+        "  and the api column for DeepSeek-V4-Flash and Kimi-K2.6 (settle it\n"
+        "  with one real call to each)."
     )
     return 0
 

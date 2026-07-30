@@ -57,59 +57,94 @@ SEED = 20260729
 # its failure mechanism is the interesting part.
 TOOL_CALL_VALIDITY_FLOOR = 0.95
 
-# UNVERIFIED until Stage 0 part 2, and deliberately marked as such: the exact
-# model_id strings, and which of the two wire protocols Foundry serves each
-# candidate over, are assumptions from documentation rather than things this
-# project has observed. Regional availability moves too. Confirm all three
-# against a live resource before reading anything into a bake-off result, and
-# correct these entries in place rather than working around them.
+# Three candidates, not the four the plan started with, and each exclusion is
+# a finding rather than a preference; PLAN.md 3.0.1 records them in full.
+#
+#   Gemini 3.1 Flash-Lite: Microsoft does not carry Google's models on
+#   Foundry, in any region. Kimi K2.6 took the slot.
+#   gpt-5-nano: zero quota, like every nano-tier OpenAI model on a new
+#   subscription. gpt-5-mini stands in; see its note below.
+#   Claude Haiku 4.5: dropped on its retirement date, 19 November 2026, with
+#   five failed deployments as the prompt. Two different findings, never to
+#   be blurred: "could not be deployed" is not "scored badly". If all three
+#   survivors fail the 95% validity floor, the fallback is a Claude Sonnet or
+#   a larger GPT-5, retirement date checked first this time.
+#
+# The model_id strings are the deployment names on the Foundry resource,
+# deliberately identical to the model names, because the deployment name is
+# what an API call passes as `model=`. Confirmed against the live catalogue
+# on 2026-07-30, including the capitalisation of DeepSeek-V4-Flash, which
+# this file previously had wrong.
+#
+# STILL UNVERIFIED, marked here rather than quietly assumed:
+#   - Prices. Foundry bills these models through the Marketplace, so no token
+#     meter exists in the CLI or the retail-price API. The figures below are
+#     the publishers' published rates as at price_checked. Read the real ones
+#     from the Foundry portal model pages before running anything, and
+#     correct these entries in place.
+#   - Cache multipliers. All three entries sit on the Anthropic-ratio
+#     defaults; no provider-specific figure has been confirmed.
+#   - The api column for DeepSeek-V4-Flash and Kimi-K2.6. The catalogue's
+#     `format` field names the publisher, not the protocol. OpenAI protocol
+#     is the sensible assumption, since Foundry serves both through an
+#     OpenAI-compatible endpoint, and it stays an assumption until one real
+#     call to each has succeeded.
+#   - Whether Kimi K2.6 reasons internally, and whether that can be switched
+#     off, which the design requires. Settle from its Foundry model page.
 BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
+    # Stand-in for gpt-5-nano, the model the plan wanted, which carries zero
+    # quota on a new subscription. If a later quota request succeeds, deploy
+    # nano and swap this entry back; if not, the README says the cheapest
+    # OpenAI tier was unavailable rather than untested. The price is OpenAI's
+    # published first-party rate; one aggregator lists Azure at half of it,
+    # so the portal read may well move this entry, in a pleasant direction.
     ModelSpec(
-        label="gpt-5-nano",
+        label="gpt-5-mini",
         backend="foundry",
         api="openai",
-        model_id="gpt-5-nano",
+        model_id="gpt-5-mini",
         reasoning=False,
-        input_price_per_mtok=0.05,
-        output_price_per_mtok=0.40,
-        price_checked="2026-07-29",
+        input_price_per_mtok=0.25,
+        output_price_per_mtok=2.00,
+        price_checked="2026-07-30",
     ),
+    # Cheapest output by a distance. The capitalisation is the deployment
+    # name's, and it matters.
     ModelSpec(
-        label="deepseek-v4-flash",
+        label="DeepSeek-V4-Flash",
         backend="foundry",
         api="openai",
-        model_id="deepseek-v4-flash",
+        model_id="DeepSeek-V4-Flash",
         reasoning=False,
         input_price_per_mtok=0.14,
         output_price_per_mtok=0.28,
         price_checked="2026-07-29",
     ),
+    # Replaces Gemini: Moonshot AI, a third publisher, and one of the few
+    # non-OpenAI models carrying Foundry's agentsV2 flag. Not cheap-tier:
+    # Moonshot's published rate is Haiku-class, which settles half of the
+    # caveat PLAN.md holds against it. The reasoning half is still open.
     ModelSpec(
-        label="gemini-3.1-flash-lite",
+        label="Kimi-K2.6",
         backend="foundry",
         api="openai",
-        model_id="gemini-3.1-flash-lite",
+        model_id="Kimi-K2.6",
         reasoning=False,
-        input_price_per_mtok=0.25,
-        output_price_per_mtok=1.50,
-        price_checked="2026-07-29",
-    ),
-    ModelSpec(
-        label="claude-haiku-4.5",
-        backend="foundry",
-        api="anthropic",
-        model_id="claude-haiku-4-5",
-        reasoning=False,
-        input_price_per_mtok=1.00,
-        output_price_per_mtok=5.00,
-        price_checked="2026-07-29",
+        input_price_per_mtok=0.95,
+        output_price_per_mtok=4.00,
+        price_checked="2026-07-30",
     ),
 )
 
-# The local-development twin of the Claude candidate. Same model, same wire
-# protocol, reached through the first-party API instead of Foundry, which is
-# the dev half of the dev/prod split: seconds of feedback while building,
-# rather than a container upload per attempt.
+# The local development model. It is no longer any candidate's twin: Claude
+# left the bake-off on 2026-07-30, but the first-party Anthropic API still
+# serves Haiku 4.5, and it stays here because it is the only route the
+# `direct` backend has an adapter for. Development runs publish nothing, so
+# the mismatch with the candidates costs nothing yet. Revisit once the
+# bake-off has picked a workhorse, which will need a direct route for the
+# OpenAI protocol before it can have a local twin, and note that Haiku's own
+# retirement date is 19 November 2026. The prices and the default cache
+# multipliers were confirmed against Anthropic's pricing page on 2026-07-30.
 DEV_MODEL = ModelSpec(
     label="claude-haiku-4.5-direct",
     backend="direct",
@@ -118,7 +153,7 @@ DEV_MODEL = ModelSpec(
     reasoning=False,
     input_price_per_mtok=1.00,
     output_price_per_mtok=5.00,
-    price_checked="2026-07-29",
+    price_checked="2026-07-30",
 )
 
 # Set once the bake-off has run. Left as None on purpose: the workhorse is a

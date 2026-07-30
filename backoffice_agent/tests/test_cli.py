@@ -62,11 +62,11 @@ def test_doctor_resolves_every_candidate_through_the_real_factory(
 
 
 @pytest.mark.usefixtures("no_credentials")
-def test_doctor_flags_the_model_ids_as_unverified(capsys: pytest.CaptureFixture[str]) -> None:
-    """They came from documentation, not from a live resource. Saying so is
-    the difference between an assumption and a claim."""
+def test_doctor_flags_what_is_still_unverified(capsys: pytest.CaptureFixture[str]) -> None:
+    """Prices and the wire protocol still come from documentation, not from a
+    live call. Saying so is the difference between an assumption and a claim."""
     main(["doctor"])
-    assert "assumptions until Stage 0" in capsys.readouterr().out
+    assert "Still assumptions" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("no_credentials")
