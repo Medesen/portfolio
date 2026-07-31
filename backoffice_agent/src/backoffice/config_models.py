@@ -28,6 +28,7 @@ deliberately absent from HYDRA_FACING_MODELS below. A test enforces that.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -77,6 +78,28 @@ SUPPORTED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+# What a credential-shaped name looks like. Shared by the boundary test in
+# tests/test_config_models.py (which refuses such names as fields on any
+# Hydra-facing model) and by the extra_params validator below. Deliberately
+# broad: a loud false positive names itself and costs a rename; a silent leak
+# costs a key.
+CREDENTIAL_SHAPED = re.compile(r"(?i)key|secret|token|password|credential")
+
+
+def _credential_shaped_keys(value: object, prefix: str = "") -> list[str]:
+    """Walk nested dicts and lists, returning the paths of credential-shaped keys."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            if isinstance(key, str) and CREDENTIAL_SHAPED.search(key):
+                found.append(path)
+            found.extend(_credential_shaped_keys(item, path))
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            found.extend(_credential_shaped_keys(item, f"{prefix}[{index}]"))
+    return found
+
 
 class ModelSpec(BaseModel):
     """One model, as this project talks to it.
@@ -85,8 +108,11 @@ class ModelSpec(BaseModel):
     is whatever the provider calls it, which is not stable across providers for
     the same underlying model.
 
-    `reasoning` records whether the model plans across several internal steps
-    before answering. It must be False for the workhorse. A reasoning model in
+    `reasoning` records whether the model, as configured by this spec, plans
+    across several internal steps before answering. It describes the spec, not
+    the vendor's default: Kimi K2.6 reasons by default, and its entry is
+    honestly False only because the off switch in `extra_params` is part of
+    the spec. It must be False for the workhorse. A reasoning model in
     S0 plans internally inside its single call, so S0 stops being genuinely
     single-step and the gap between S0 and S2 closes for reasons that have
     nothing to do with control flow, which is the one thing the experiment
@@ -112,8 +138,10 @@ class ModelSpec(BaseModel):
 
     # What a cached input token costs relative to a fresh one. Defaults are the
     # published Anthropic ratios. A read must be cheaper than a fresh token or
-    # caching would be pointless, and a write dearer or there would be nothing
-    # to trade off, so the bounds encode that rather than trusting the numbers.
+    # caching would be pointless, and a write can be no cheaper than a fresh
+    # token, so the bounds encode that rather than trusting the numbers. The
+    # write bound allows exactly 1.0 on purpose: no Foundry page publishes a
+    # write price, so all three candidates bill writes as plain input.
     cache_read_multiplier: float = Field(default=0.1, ge=0, lt=1)
     cache_write_multiplier: float = Field(default=1.25, ge=1)
 
@@ -129,6 +157,25 @@ class ModelSpec(BaseModel):
             raise ValueError(
                 f"{self.label}: no route for backend={self.backend!r} speaking "
                 f"api={self.api!r}. Supported: {supported}."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _extra_params_must_not_carry_credentials(self) -> ModelSpec:
+        """The field-name test cannot see inside an open dict, so this can.
+
+        extra_params rides in a Hydra-facing model, and anything Hydra
+        composes is written to disk beside every run and committed. A
+        credential-shaped key here would travel the exact path the module
+        docstring warns about. Added 2026-07-31 (plan review, finding M11).
+        """
+        offenders = _credential_shaped_keys(self.extra_params)
+        if offenders:
+            raise ValueError(
+                f"{self.label}: extra_params carries credential-shaped keys "
+                f"({', '.join(sorted(offenders))}). This model is composed by "
+                "Hydra and written to disk with every run; credentials belong "
+                "in Settings, read from the environment."
             )
         return self
 
@@ -166,7 +213,9 @@ class Settings(BaseModel):
 
     model_config = _STRICT
 
-    backend: Backend = "direct"
+    # The Foundry route serves both development and published runs since
+    # 2026-07-31 (plan review, finding M1), so the default follows it.
+    backend: Backend = "foundry"
     azure_foundry_resource: str | None = None
     azure_foundry_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None

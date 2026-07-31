@@ -19,8 +19,9 @@ the probe tries the switch as one further call, because whether Foundry's
 gateway forwards a non-standard body field is again something only the wire
 can answer. See SWITCH_TRIALS below.
 
-This script spends real money: two tiny calls per candidate, a fraction of a
-cent in total, and it prints the measured cost of every call. It needs
+This script spends real money: two tiny calls per candidate, plus one per
+documented off-switch trial, a fraction of a cent in total, and it prints the
+measured cost of every call. It needs
 AZURE_FOUNDRY_RESOURCE and AZURE_FOUNDRY_API_KEY, from the environment or
 from .env. It is run by hand, on purpose; no Makefile target calls it.
 """

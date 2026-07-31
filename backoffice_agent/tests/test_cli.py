@@ -54,11 +54,15 @@ def test_doctor_resolves_every_candidate_through_the_real_factory(
     """So broken wiring surfaces here rather than halfway through a paid run."""
     main(["doctor"])
     out = capsys.readouterr().out
-    for candidate in (*config.BAKEOFF_CANDIDATES, config.DEV_MODEL):
+    for candidate in config.BAKEOFF_CANDIDATES:
         assert candidate.label in out
-    assert "AnthropicClient" in out
+    # All three candidates resolve through the OpenAI-protocol adapter. The
+    # Anthropic adapter no longer serves any configured model (the dev route
+    # moved to Foundry, 2026-07-31) and is exercised in test_llm.py instead.
     assert "OpenAICompatibleClient" in out
     assert "UNRESOLVED" not in out
+    assert "dev model" in out
+    assert config.DEV_MODEL.label in out
 
 
 @pytest.mark.usefixtures("no_credentials")
@@ -106,4 +110,4 @@ def test_doctor_still_prints_a_table_when_one_candidate_is_unwireable(
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "UNRESOLVED" in out
-    assert out.count("UNRESOLVED") == len(config.BAKEOFF_CANDIDATES) + 1
+    assert out.count("UNRESOLVED") == len(config.BAKEOFF_CANDIDATES)

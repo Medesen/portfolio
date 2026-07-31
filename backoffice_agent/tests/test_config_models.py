@@ -9,13 +9,13 @@ anything runs.
 
 from __future__ import annotations
 
-import re
 from datetime import date
 
 import pytest
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from backoffice.config_models import (
+    CREDENTIAL_SHAPED,
     HYDRA_FACING_MODELS,
     SUPPORTED_ROUTES,
     ModelSpec,
@@ -39,8 +39,8 @@ def spec(**overrides) -> ModelSpec:
 
 
 # --- the credential boundary ------------------------------------------------
-
-CREDENTIAL_SHAPED = re.compile(r"(?i)key|secret|token|password|credential")
+# The pattern lives in config_models next to the validator that uses it, and
+# is imported here so the test and the runtime guard cannot drift apart.
 
 
 @pytest.mark.parametrize("model", HYDRA_FACING_MODELS, ids=lambda m: m.__name__)
@@ -66,6 +66,22 @@ def test_no_hydra_facing_model_can_hold_a_credential(model: type[BaseModel]) -> 
 def test_settings_is_deliberately_not_hydra_facing() -> None:
     """Settings holds the keys, so it must never join that tuple."""
     assert Settings not in HYDRA_FACING_MODELS
+
+
+def test_extra_params_refuses_credential_shaped_keys() -> None:
+    """The field-name test above cannot see inside an open dict (review M11).
+
+    extra_params is a field on a Hydra-facing model, so a credential-shaped
+    key inside it would ride the same path the field names are guarded
+    against: config -> snapshot -> outputs/ -> git history -> public repo.
+    The guard walks nested structures, because provider params nest.
+    """
+    with pytest.raises(ValidationError, match="credential-shaped"):
+        spec(extra_params={"api_key": "sk-live-oops"})
+    with pytest.raises(ValidationError, match="credential-shaped"):
+        spec(extra_params={"thinking": {"access_token": "oops"}})
+    # The benign params the candidates actually carry must keep working.
+    assert spec(extra_params={"temperature": 1, "reasoning_effort": "none"})
 
 
 def test_keys_do_not_appear_in_printed_or_dumped_settings() -> None:
@@ -149,17 +165,20 @@ def test_an_impossible_date_is_refused() -> None:
         spec(price_checked="2026-13-45")
 
 
-def test_a_cache_read_must_be_cheaper_and_a_write_dearer() -> None:
+def test_a_cache_read_must_be_cheaper_and_a_write_no_cheaper() -> None:
     """Bounds encode the trade-off rather than trusting the numbers.
 
     If a cache read were not cheaper than a fresh token there would be no
     reason to cache, and the project would be reporting that caching costs
     more. The multipliers being the wrong way round is a plausible typo.
+    A write of exactly 1.0 is allowed: no Foundry page publishes a write
+    price, so the candidates bill writes as plain input.
     """
     with pytest.raises(ValidationError):
         spec(cache_read_multiplier=1.25)
     with pytest.raises(ValidationError):
         spec(cache_write_multiplier=0.1)
+    assert spec(cache_write_multiplier=1.0).cache_write_multiplier == 1.0
 
 
 def test_a_spec_cannot_be_mutated_after_construction() -> None:
@@ -171,8 +190,9 @@ def test_a_spec_cannot_be_mutated_after_construction() -> None:
 # --- Settings ---------------------------------------------------------------
 
 
-def test_settings_defaults_to_local_development() -> None:
-    assert Settings().backend == "direct"
+def test_settings_defaults_to_the_foundry_route() -> None:
+    """Foundry serves both development and published runs since 2026-07-31."""
+    assert Settings().backend == "foundry"
 
 
 def test_settings_refuses_an_unknown_backend() -> None:

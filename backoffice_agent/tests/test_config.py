@@ -67,14 +67,20 @@ def test_every_candidate_has_a_route_that_exists() -> None:
         assert (candidate.backend, candidate.api) in SUPPORTED_ROUTES
 
 
-def test_the_dev_model_runs_locally_and_the_candidates_do_not() -> None:
-    """The dev/prod split, asserted rather than described.
+def test_the_dev_model_is_the_cheapest_candidate() -> None:
+    """The dev route is Foundry, decided 2026-07-31 (plan review, M1).
 
-    Published numbers come from the Azure job; development runs locally for
-    fast feedback. If a candidate ever pointed at the local path, a published
-    figure could silently have come from the wrong place.
+    Development runs use the same deployments, gateway and key as published
+    numbers, on the cheapest candidate so a mistake in a dev loop costs cents.
+    Identity with a candidate matters: a hand-copied spec would let the dev
+    model's prices or reasoning switch drift from the real entry's.
     """
-    assert config.DEV_MODEL.backend == "direct"
+    assert config.DEV_MODEL in config.BAKEOFF_CANDIDATES
+    cheapest = min(
+        config.BAKEOFF_CANDIDATES,
+        key=lambda c: (c.input_price_per_mtok, c.output_price_per_mtok),
+    )
+    assert cheapest == config.DEV_MODEL
     assert all(c.backend == "foundry" for c in config.BAKEOFF_CANDIDATES)
 
 
@@ -85,12 +91,15 @@ def test_validity_floor_is_the_agreed_number() -> None:
 # --- reading the environment ------------------------------------------------
 
 
-def test_backend_defaults_to_direct_for_local_development(
+def test_backend_defaults_to_the_foundry_dev_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Decided 2026-07-31 (plan review, M1): development and published runs
+    share the Foundry route, so the default follows the dev route rather than
+    pointing at an adapter no configured model uses."""
     monkeypatch.delenv("BACKOFFICE_LLM_BACKEND", raising=False)
     settings = config.load_settings(env_file=config.PROJECT_ROOT / "nonexistent")
-    assert settings.backend == "direct"
+    assert settings.backend == "foundry"
 
 
 def test_unknown_backend_in_the_environment_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

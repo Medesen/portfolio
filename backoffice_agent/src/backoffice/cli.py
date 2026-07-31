@@ -56,6 +56,9 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
         "\nworkhorse model   "
         + (workhorse.label if workhorse else "not chosen yet (Stage 0 bake-off)")
     )
+    # The dev model is one of the candidates (the cheapest), not a separate
+    # spec, so it gets a line rather than a duplicate row in the table below.
+    print(f"dev model         {config.DEV_MODEL.label} (cheapest candidate; used for smoke runs)")
 
     # Resolving each candidate through the real factory rather than printing a
     # table from the specs. It costs nothing, since no client is built until
@@ -63,7 +66,7 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
     # halfway through a paid bake-off run.
     print("\nbake-off candidates")
     print(f"  {'label':<24}{'backend':<10}{'api':<11}{'adapter':<24}$/Mtok in/out")
-    for candidate in (*config.BAKEOFF_CANDIDATES, config.DEV_MODEL):
+    for candidate in config.BAKEOFF_CANDIDATES:
         try:
             adapter = type(build_client(candidate, settings)).__name__
         except ValueError as exc:

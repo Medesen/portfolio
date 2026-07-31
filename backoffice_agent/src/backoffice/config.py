@@ -55,6 +55,14 @@ SEED = 20260729
 # contaminated by a finding about parsing. Pick on validity first, cost second.
 # A disqualified candidate can still earn a row in the Stage 12 table, where
 # its failure mechanism is the interesting part.
+#
+# Counted PER TOOL CALL, not per episode: a call is valid when its arguments
+# parse and it names a tool that exists (pinned 2026-07-31, plan review M5).
+# At 95% per call, an eight-call episode still has roughly a one-in-three
+# chance of containing a bad call; that is the level the floor was written
+# about. The bake-off measures the rate on only ~160 calls per candidate, so
+# state N next to the table and treat a candidate within a few points of the
+# line as unresolved rather than passed or failed. More calls are cheap.
 TOOL_CALL_VALIDITY_FLOOR = 0.95
 
 # Three candidates, not the four the plan started with, and each exclusion is
@@ -185,25 +193,21 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     ),
 )
 
-# The local development model. It is no longer any candidate's twin: Claude
-# left the bake-off on 2026-07-30, but the first-party Anthropic API still
-# serves Haiku 4.5, and it stays here because it is the only route the
-# `direct` backend has an adapter for. Development runs publish nothing, so
-# the mismatch with the candidates costs nothing yet. Revisit once the
-# bake-off has picked a workhorse, which will need a direct route for the
-# OpenAI protocol before it can have a local twin, and note that Haiku's own
-# retirement date is 19 November 2026. The prices and the default cache
-# multipliers were confirmed against Anthropic's pricing page on 2026-07-30.
-DEV_MODEL = ModelSpec(
-    label="claude-haiku-4.5-direct",
-    backend="direct",
-    api="anthropic",
-    model_id="claude-haiku-4-5",
-    reasoning=False,
-    input_price_per_mtok=1.00,
-    output_price_per_mtok=5.00,
-    price_checked="2026-07-30",
-)
+# The local development model: the cheapest bake-off candidate, over the same
+# Foundry deployments, gateway and key as every published number. Decided
+# 2026-07-31 (plan review, finding M1). The previous dev model was Claude
+# Haiku 4.5 over the first-party Anthropic API, which the 2026-07-30 Claude
+# drop left as the twin of nothing: a different adapter, protocol and gateway
+# from every arm of the experiment, and the probes proved the gateway is not
+# transparent (it rejects Moonshot's documented off switch and refuses
+# temperature 0 for gpt-5-mini). Development traffic is probe-sized, so using
+# a real candidate costs a fraction of a cent. The `direct` backend and the
+# Anthropic adapter stay in the code: foundry+anthropic is the documented
+# fallback if every candidate fails the validity floor, and neither route
+# carries the dev role any more. When WORKHORSE is set, prefer it for smoke
+# runs; until then this is the stand-in. Identity with the candidate entry
+# (not a copy) is what keeps prices and switches from drifting.
+DEV_MODEL: ModelSpec = next(c for c in BAKEOFF_CANDIDATES if c.label == "DeepSeek-V4-Flash")
 
 # Set once the bake-off has run. Left as None on purpose: the workhorse is a
 # measurement, not a guess, and a placeholder here would quietly become the
@@ -236,7 +240,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
 
     return Settings.model_validate(
         {
-            "backend": (os.environ.get("BACKOFFICE_LLM_BACKEND") or "direct").strip().lower(),
+            "backend": (os.environ.get("BACKOFFICE_LLM_BACKEND") or "foundry").strip().lower(),
             "azure_foundry_resource": _get("AZURE_FOUNDRY_RESOURCE"),
             "azure_foundry_api_key": _get("AZURE_FOUNDRY_API_KEY"),
             "anthropic_api_key": _get("ANTHROPIC_API_KEY"),
