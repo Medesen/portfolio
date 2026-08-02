@@ -491,3 +491,38 @@ def test_has_tool_calls_reports_whether_the_model_asked_for_anything() -> None:
     reply = client.chat(messages=[Message(role=Role.USER, content="hi")])
     assert seen  # the fake was actually called
     assert reply.has_tool_calls is False
+
+
+def test_reasoning_tokens_and_transcript_are_captured_when_present() -> None:
+    """The bake-off's per-call evidence that a candidate's reasoning-off
+    switch held: the token sub-count from usage, and Kimi's hidden
+    transcript from the message. Both default to empty when absent."""
+    usage = oai.OpenAICompatibleClient._to_usage(
+        SimpleNamespace(
+            prompt_tokens=100,
+            completion_tokens=90,
+            prompt_tokens_details=None,
+            completion_tokens_details=SimpleNamespace(reasoning_tokens=64),
+        )
+    )
+    assert usage.reasoning_tokens == 64
+    assert usage.output_tokens == 90  # reasoning is a subset, not an addition
+
+    client = build_client(_spec(api="openai", backend="ollama"), EMPTY_SETTINGS)
+    response = _openai_response(
+        content="ok",
+        tool_calls=None,
+        usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5, prompt_tokens_details=None),
+    )
+    response.choices[0].message.reasoning_content = "hidden thinking"
+    client.__dict__["client"] = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **_: response))
+    )
+    reply = client.chat(messages=[Message(role=Role.USER, content="hi")])
+    assert reply.reasoning_text == "hidden thinking"
+
+
+def test_reasoning_tokens_ride_along_when_usage_is_summed() -> None:
+    total = Usage(output_tokens=10, reasoning_tokens=4) + Usage(output_tokens=3)
+    assert total.reasoning_tokens == 4
+    assert total.output_tokens == 13

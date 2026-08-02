@@ -11,11 +11,12 @@ calls a model emits, the per-call JSONL log, and turning episodes into the
 scored report.
 """
 
-from backoffice.systems.prompts import S0_ADDENDUM, SYSTEM_PROMPT
+from backoffice.systems.prompts import S0_ADDENDUM, S1_ADDENDUM, SYSTEM_PROMPT
 from backoffice.systems.runner import run_episode, run_tasks, select_tasks
 
 __all__ = [
     "S0_ADDENDUM",
+    "S1_ADDENDUM",
     "SYSTEM_PROMPT",
     "run_episode",
     "run_tasks",

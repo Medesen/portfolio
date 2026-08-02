@@ -1,0 +1,18 @@
+# Composition only. Schema and defaults come from the Pydantic BakeoffConfig
+# (registered in ConfigStore as base_bakeoff); the hydra block is the same
+# four behaviour overrides the other commands carry, copied from
+# config_driven_ml.
+defaults:
+  - base_bakeoff
+  - override hydra/job_logging: stdout
+  - _self_
+
+hydra:
+  run:
+    dir: .
+  sweep:
+    dir: outputs/multirun
+    subdir: ${hydra.job.num}
+  output_subdir: null
+  job:
+    chdir: false

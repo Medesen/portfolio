@@ -117,6 +117,12 @@ class Usage:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    # The one deliberate exception to non-overlap: reasoning tokens are a
+    # SUBSET of output_tokens (they bill as output), carried separately
+    # because the bake-off logs them per call to verify the off switches
+    # hold on real tasks, not just probes. Informational only: cost
+    # arithmetic uses output_tokens alone and must never add this to it.
+    reasoning_tokens: int = 0
 
     @property
     def total_input_tokens(self) -> int:
@@ -128,6 +134,7 @@ class Usage:
             output_tokens=self.output_tokens + other.output_tokens,
             cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
             cache_write_tokens=self.cache_write_tokens + other.cache_write_tokens,
+            reasoning_tokens=self.reasoning_tokens + other.reasoning_tokens,
         )
 
 
@@ -142,6 +149,11 @@ class ChatResponse:
     cost_usd: float
     latency_s: float
     model_label: str
+    # A hidden thinking transcript, when the serving stack returns one
+    # (Kimi's reasoning_content). Empty when reasoning is off, which is
+    # the condition every candidate is pinned to; the bake-off logs its
+    # presence as evidence the pin holds.
+    reasoning_text: str = ""
 
     @property
     def has_tool_calls(self) -> bool:

@@ -13,9 +13,12 @@ from __future__ import annotations
 import argparse
 import importlib
 import sys
+from pathlib import Path
 
 from backoffice import __version__, config
 from backoffice.llm import build_client
+from backoffice.scoring.arms import compare_arms, load_episodes, render_comparison
+from backoffice.scoring.bootstrap import N_BOOT_DEFAULT
 
 # Hydra commands: name -> (module with a Hydra-decorated main, help text).
 # Registered as data rather than an if/elif tree, matching config_driven_ml,
@@ -24,6 +27,10 @@ HYDRA_COMMANDS: dict[str, tuple[str, str]] = {
     "data": ("backoffice.world_cmd", "Build the seeded world database (Stage 1)"),
     "tasks": ("backoffice.tasks_cmd", "Generate the task set with expected end states (Stage 3)"),
     "run": ("backoffice.run_cmd", "Run a system over the task set (Stage 5; dry run by default)"),
+    "bakeoff": (
+        "backoffice.bakeoff_cmd",
+        "Tool-call validity and cost across the candidates (dry run by default)",
+    ),
 }
 
 
@@ -96,6 +103,34 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_run_dir(argument: str) -> Path:
+    """Relative paths resolve against the project root, like everywhere else."""
+    path = Path(argument)
+    return path if path.is_absolute() else config.PROJECT_ROOT / path
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    """Pair two run directories on their shared tasks and print the
+    differences with intervals. Free and offline: it reads only the
+    episodes.jsonl files the runs already wrote."""
+    run_a = _resolve_run_dir(args.run_a)
+    run_b = _resolve_run_dir(args.run_b)
+    try:
+        comparison = compare_arms(
+            load_episodes(run_a),
+            load_episodes(run_b),
+            label_a=run_a.name,
+            label_b=run_b.name,
+            n_boot=args.n_boot,
+            seed=args.seed,
+        )
+    except ValueError as exc:
+        print(f"cannot compare: {exc}", file=sys.stderr)
+        return 1
+    print(render_comparison(comparison))
+    return 0
+
+
 def _run_hydra_command(name: str, overrides: list[str]) -> int:
     """Hand a command to Hydra, which reads sys.argv itself.
 
@@ -137,6 +172,24 @@ def main(argv: list[str] | None = None) -> int:
         "doctor", help="report the resolved configuration and what exists on disk"
     )
     doctor.set_defaults(func=_cmd_doctor)
+
+    compare = subparsers.add_parser(
+        "compare",
+        help="pair two run directories on their shared tasks and print the"
+        " differences with intervals (free, offline)",
+    )
+    compare.add_argument("run_a", help="run directory for arm A")
+    compare.add_argument("run_b", help="run directory for arm B")
+    compare.add_argument(
+        "--n-boot",
+        type=int,
+        default=N_BOOT_DEFAULT,
+        help=f"bootstrap resamples (default {N_BOOT_DEFAULT})",
+    )
+    compare.add_argument(
+        "--seed", type=int, default=config.SEED, help=f"resampling seed (default {config.SEED})"
+    )
+    compare.set_defaults(func=_cmd_compare)
 
     parsed = parser.parse_args(args)
     return parsed.func(parsed)

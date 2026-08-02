@@ -157,6 +157,10 @@ class OpenAICompatibleClient(LLMClient):
             cost_usd=self.spec.cost_usd(usage),
             latency_s=latency,
             model_label=self.spec.label,
+            # Kimi's serving stack attaches the hidden thinking transcript
+            # here when reasoning is on. With the off switch pinned in
+            # extra_params this stays empty, and the bake-off checks that.
+            reasoning_text=getattr(choice.message, "reasoning_content", "") or "",
         )
 
     @staticmethod
@@ -209,6 +213,10 @@ class OpenAICompatibleClient(LLMClient):
         prompt_tokens = getattr(raw, "prompt_tokens", 0) or 0
         details = getattr(raw, "prompt_tokens_details", None)
         cached = (getattr(details, "cached_tokens", 0) or 0) if details else 0
+        completion_details = getattr(raw, "completion_tokens_details", None)
+        reasoning = (
+            (getattr(completion_details, "reasoning_tokens", 0) or 0) if completion_details else 0
+        )
         return Usage(
             input_tokens=max(prompt_tokens - cached, 0),
             output_tokens=getattr(raw, "completion_tokens", 0) or 0,
@@ -217,4 +225,7 @@ class OpenAICompatibleClient(LLMClient):
             # billed as ordinary input, so they are already inside the figure
             # above and must not be counted again here.
             cache_write_tokens=0,
+            # A subset of completion_tokens, informational (see Usage): the
+            # per-call evidence that a candidate's reasoning-off switch held.
+            reasoning_tokens=reasoning,
         )

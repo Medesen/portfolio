@@ -42,8 +42,9 @@ from backoffice.db.snapshot import diff_snapshots, snapshot
 from backoffice.generators.base import apply_setup
 from backoffice.llm.types import Usage
 from backoffice.scoring import EpisodeRecord, aggregate, judge_episode, render_report
-from backoffice.systems.prompts import S0_ADDENDUM, SYSTEM_PROMPT
+from backoffice.systems.prompts import S0_ADDENDUM, S1_ADDENDUM, SYSTEM_PROMPT
 from backoffice.systems.s0_single_shot import build_context, single_shot
+from backoffice.systems.s1_workflow import decide, run_workflow
 from backoffice.tools import TOOL_SPECS, Toolbox, load_policies
 from backoffice.tools.schemas import TOOL_NAMES
 
@@ -65,6 +66,21 @@ CLIENT_TIMEOUT_S = 120.0
 # stated as one: emitted tool calls are short JSON.
 PROJECTION_CHARS_PER_TOKEN = 3
 PROJECTION_OUTPUT_TOKENS_PER_CALL = 150
+
+# What each single-call system sends as its system prompt. S2 is absent on
+# purpose: the agent loop runs on the bare SYSTEM_PROMPT with no addendum,
+# because the loop IS the normal tool-use protocol and needs no explaining.
+ADDENDA: dict[str, str] = {"s0": S0_ADDENDUM, "s1": S1_ADDENDUM}
+
+
+def build_episode_context(
+    conn: sqlite3.Connection, system: str, task: dict, policies: dict[str, str]
+) -> tuple[str, list[dict]]:
+    """The context one episode's model call receives, plus the mechanical
+    calls that produced it (empty for S0, whose dump is not earned)."""
+    if system == "s1":
+        return run_workflow(conn, task, policies)
+    return build_context(conn, task, policies), []
 
 
 def resolve_path(path: str) -> Path:
@@ -129,6 +145,8 @@ def run_episode(
     world_path: Path,
     policies: dict[str, str],
     max_output_tokens: int,
+    *,
+    system: str = "s0",
 ) -> tuple[EpisodeRecord, dict]:
     """One episode: act, execute, photograph, judge. Returns the scored
     record and the call-log line."""
@@ -138,10 +156,11 @@ def run_episode(
     executed: list[dict] = []
 
     with episode_db(world_path, task) as conn:
-        context = build_context(conn, task, policies)
+        context, mechanical = build_episode_context(conn, system, task, policies)
         before = snapshot(conn)
+        one_call = decide if system == "s1" else single_shot
         try:
-            response = single_shot(client, context, max_output_tokens)
+            response = one_call(client, context, max_output_tokens)
         except Exception as exc:  # a failed call is an outcome to record, not a crash
             failure = (classify_failure(exc), f"{type(exc).__name__}: {exc}")
         if response is not None:
@@ -176,8 +195,12 @@ def run_episode(
     line = {
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "task_id": task["task_id"],
+        # The workflow's own lookups, S1 only: harness calls, not model
+        # calls, so they appear here for provenance and nowhere in the
+        # validity metric. Empty for S0.
+        "mechanical_calls": mechanical,
         "request": {
-            "system": SYSTEM_PROMPT + S0_ADDENDUM,
+            "system": SYSTEM_PROMPT + ADDENDA[system],
             "user": context,
             "tools": sorted(TOOL_NAMES),
             "max_output_tokens": max_output_tokens,
@@ -216,14 +239,15 @@ def estimate_run(cfg: RunConfig, spec: ModelSpec) -> dict:
         raise SystemExit(f"no world database at {world_path}; run `make data` first")
     policies = load_policies()
 
-    prefix_chars = len(SYSTEM_PROMPT + S0_ADDENDUM) + sum(
+    prefix_chars = len(SYSTEM_PROMPT + ADDENDA[cfg.system]) + sum(
         len(json.dumps({"name": t.name, "description": t.description, "parameters": t.parameters}))
         for t in TOOL_SPECS
     )
     context_chars = []
     for task in tasks:
         with episode_db(world_path, task) as conn:
-            context_chars.append(len(build_context(conn, task, policies)))
+            context, _ = build_episode_context(conn, cfg.system, task, policies)
+            context_chars.append(len(context))
 
     input_tokens = sum(
         (prefix_chars + chars) // PROJECTION_CHARS_PER_TOKEN for chars in context_chars
@@ -257,7 +281,9 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
         (run_dir / "episodes.jsonl").open("w") as episodes_file,
     ):
         for task in tasks:
-            record, line = run_episode(client, task, world_path, policies, cfg.max_output)
+            record, line = run_episode(
+                client, task, world_path, policies, cfg.max_output, system=cfg.system
+            )
             records.append(record)
             line = {
                 "system": cfg.system,

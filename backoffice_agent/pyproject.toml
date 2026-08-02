@@ -76,6 +76,11 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Adapters legitimately take the full set of chat parameters.
 "src/backoffice/llm/*.py" = ["PLR0913"]
+# An episode needs the client, the task, the world, the policies, the output
+# cap and the system arm; a comparison needs both runs, both labels and the
+# bootstrap knobs. Bundling either into a bag object would name nothing.
+"src/backoffice/systems/runner.py" = ["PLR0913"]
+"src/backoffice/scoring/arms.py" = ["PLR0913"]
 
 [build-system]
 requires = ["hatchling"]

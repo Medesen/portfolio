@@ -306,7 +306,7 @@ class RunConfig(BaseModel):
 
     model_config = _STRICT
 
-    system: Literal["s0"] = "s0"
+    system: Literal["s0", "s1"] = "s0"
     model_label: str = Field(default="DeepSeek-V4-Flash", min_length=1)
     task_id: str | None = None
     limit: int | None = Field(default=None, ge=1)
@@ -323,11 +323,47 @@ class RunConfig(BaseModel):
     out_dir: str = "outputs/runs"
 
 
+class BakeoffConfig(BaseModel):
+    """Knobs for the bake-off: tool-call validity and cost per candidate
+    (Stage 0 part 3, run after Stage 2 by the 2026-07-30 decision).
+
+    Dry by default, like RunConfig, and for the same reason: this command
+    spends money across every candidate at once. `model_labels` defaults
+    to all three candidates as literals (the no-cycle arrangement the seed
+    uses; a test pins the list to config.BAKEOFF_CANDIDATES), so a single
+    candidate can be re-run alone after a throttled afternoon without
+    paying for the other two again.
+    """
+
+    model_config = _STRICT
+
+    model_labels: list[str] = Field(
+        default_factory=lambda: ["gpt-5-mini", "DeepSeek-V4-Flash", "Kimi-K2.6"],
+        min_length=1,
+    )
+    requests_path: str = "data/bakeoff/requests.jsonl"
+    limit: int | None = Field(default=None, ge=1)
+    dry_run: bool = True
+    # Same rename story as RunConfig.max_output: the credential guard
+    # refuses token-shaped field names on every Hydra-facing model.
+    max_output: int = Field(default=1024, gt=0)
+    seed: int = Field(default=20260729, ge=0)
+    n_boot: int = Field(default=10_000, gt=0)
+    db_path: str = "data/backoffice.db"
+    out_dir: str = "outputs/bakeoff"
+
+
 # Models that Hydra composes, and which therefore end up in the config
 # snapshot written beside every run. Adding a model here without adding it to
 # this tuple is harmless; adding a credential-shaped field to anything in this
 # tuple is not, and a test refuses it.
-HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig, TasksConfig, RunConfig)
+HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (
+    ModelSpec,
+    WorldConfig,
+    TasksConfig,
+    RunConfig,
+    BakeoffConfig,
+)
 
 # Registration is what makes the Pydantic models available to Hydra
 # composition. It lives here beside the models rather than in config_layer,
@@ -337,3 +373,4 @@ HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig, Task
 register_config("base_world", WorldConfig)
 register_config("base_tasks", TasksConfig)
 register_config("base_run", RunConfig)
+register_config("base_bakeoff", BakeoffConfig)

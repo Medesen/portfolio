@@ -57,3 +57,26 @@ company policy document in full and the customer's entire order history,
 so a lookup call can tell you nothing you have not already been given.
 Emit every call the ticket needs, complete and in the right order, in
 this one turn."""
+
+# Appended for S1 only. Same principle as S0's addendum: the condition is
+# stated to the model rather than left to be discovered from silence,
+# because an arm that fails through misunderstanding the protocol
+# measures the protocol, not the control flow being varied. Unlike S0's,
+# this addendum cannot claim the context is complete: the workflow's one
+# keyword search returns at most three policy documents, and saying
+# otherwise would be false. Written before any scored S1 run, so the
+# arm's conditions are declared, not tuned to results.
+S1_ADDENDUM = """
+
+A fixed workflow has already run this ticket's lookups, in an order that
+is hard-coded and the same for every ticket: the customer's record, the
+full detail of every order on the account, and one keyword search of the
+policy documents using the ticket's own text. The results above are
+exactly what the tools returned. The search returns at most three
+documents, so a policy that did not match the ticket's wording is not in
+the context.
+
+This is a single decide turn: the tool calls you emit are executed in
+order after your turn ends, and you will never see their results, so a
+further lookup call can tell you nothing. Emit every call the ticket
+needs, complete and in the right order, in this one turn."""

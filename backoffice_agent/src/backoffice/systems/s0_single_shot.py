@@ -26,17 +26,13 @@ measured.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 
 from backoffice.llm.base import LLMClient
 from backoffice.llm.types import ChatResponse, Message, Role
 from backoffice.systems.prompts import S0_ADDENDUM, SYSTEM_PROMPT
+from backoffice.systems.render import CUSTOMER_SECTION, ORDERS_SECTION, as_json, ticket_block
 from backoffice.tools import TOOL_SPECS, Toolbox
-
-
-def _as_json(value: object) -> str:
-    return json.dumps(value, indent=1, sort_keys=True, ensure_ascii=False)
 
 
 def build_context(conn: sqlite3.Connection, task: dict, policies: dict[str, str]) -> str:
@@ -44,14 +40,12 @@ def build_context(conn: sqlite3.Connection, task: dict, policies: dict[str, str]
 
     Built from the episode's own database after setup, so anything a task
     plants (task 4's duplicate order) is visible exactly as the other
-    systems would find it.
+    systems would find it. The shared sections render through
+    systems.render, the same helpers S1 uses, so the arms cannot drift
+    apart in presentation.
     """
     toolbox = Toolbox(conn, policies)
 
-    ticket = conn.execute(
-        "SELECT subject, status, created_at FROM tickets WHERE ticket_id = ?",
-        (task["ticket_id"],),
-    ).fetchone()
     customer_view = toolbox.execute("get_customer", {"customer_id": task["customer_id"]})
     order_views = [
         toolbox.execute("get_order", {"order_id": order["order_id"]})
@@ -61,21 +55,13 @@ def build_context(conn: sqlite3.Connection, task: dict, policies: dict[str, str]
         f"--- {name} ---\n{text.rstrip()}" for name, text in sorted(policies.items())
     )
 
-    customer = customer_view["customer"]
-    return f"""== The open ticket ==
-ticket_id: {task["ticket_id"]}
-opened: {ticket[2]}
-status: {ticket[1]}
-subject: {ticket[0]}
-from: {customer["name"]} (customer_id {customer["customer_id"]})
-message:
-{task["request"]}
+    return f"""{ticket_block(conn, task, customer_view["customer"])}
 
-== The customer's record and order list (as get_customer returns it) ==
-{_as_json(customer_view)}
+{CUSTOMER_SECTION}
+{as_json(customer_view)}
 
-== Full detail of each order (as get_order returns it) ==
-{_as_json(order_views)}
+{ORDERS_SECTION}
+{as_json(order_views)}
 
 == Every company policy document ==
 {policy_sections}"""

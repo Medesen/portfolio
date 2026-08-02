@@ -10,16 +10,23 @@ injected.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from conftest import (
+    POLICIES,
+    FakeClient,
+    FakeStatusError,
+    calls_from,
+    first_of_scenario,
+    make_response,
+)
 
 from backoffice import config
 from backoffice.cli import main as cli_main
 from backoffice.config_models import RunConfig
 from backoffice.db.snapshot import file_sha256
-from backoffice.llm.types import ChatResponse, Message, ToolCall, ToolSpec, Usage
+from backoffice.llm.types import ToolCall
 from backoffice.run_cmd import resolve_model
 from backoffice.systems.prompts import S0_ADDENDUM, SYSTEM_PROMPT
 from backoffice.systems.runner import (
@@ -31,82 +38,6 @@ from backoffice.systems.runner import (
     select_tasks,
 )
 from backoffice.systems.s0_single_shot import build_context
-from backoffice.tools import load_policies
-
-POLICIES = load_policies()
-
-
-@pytest.fixture(scope="module")
-def tasks() -> list[dict]:
-    assert config.TASKS_PATH.exists(), "run `make tasks` first"
-    return [json.loads(line) for line in config.TASKS_PATH.read_text().splitlines()]
-
-
-def first_of_scenario(tasks: list[dict], scenario: int) -> dict:
-    return next(task for task in tasks if task["scenario"] == scenario)
-
-
-def calls_from(outcome: dict) -> tuple[ToolCall, ...]:
-    """The expected outcome's audit rows as the tool calls a model would emit."""
-    rows = outcome.get("actions", {}).get("added", [])
-    return tuple(
-        ToolCall(
-            id=f"call-{index}",
-            name=row["tool"],
-            arguments=json.loads(row["arguments"]),
-            raw_arguments=row["arguments"],
-        )
-        for index, row in enumerate(rows)
-    )
-
-
-def make_response(tool_calls: tuple[ToolCall, ...] = ()) -> ChatResponse:
-    return ChatResponse(
-        text="",
-        tool_calls=tool_calls,
-        stop_reason="tool_calls",
-        usage=Usage(input_tokens=1_000, output_tokens=50),
-        cost_usd=0.001,
-        latency_s=0.05,
-        model_label="fake",
-    )
-
-
-class FakeStatusError(Exception):
-    def __init__(self, message: str, status_code: int) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-
-
-@dataclass
-class FakeClient:
-    """Stands in for LLMClient: same chat() shape, no network."""
-
-    responses: list[ChatResponse] = field(default_factory=list)
-    error: Exception | None = None
-    seen: list[dict] = field(default_factory=list)
-
-    def chat(
-        self,
-        messages: list[Message],
-        tools: list[ToolSpec] | None = None,
-        system: str | None = None,
-        max_tokens: int = 2048,
-        temperature: float = 0.0,
-    ) -> ChatResponse:
-        self.seen.append(
-            {
-                "messages": messages,
-                "tools": tools,
-                "system": system,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-            }
-        )
-        if self.error is not None:
-            raise self.error
-        return self.responses.pop(0)
-
 
 # ------------------------------------------------------------------ the dump
 
