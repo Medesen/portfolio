@@ -34,6 +34,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+from backoffice.config_layer import register_config
+
 if TYPE_CHECKING:  # pragma: no cover
     # Type-checking only, so nothing is imported at runtime and the two
     # packages stay free to import each other in either order.
@@ -238,8 +240,42 @@ class Settings(BaseModel):
         return f"https://{self.azure_foundry_resource}.services.ai.azure.com/openai/v1"
 
 
-# Models that Hydra will compose at Stage 1, and which therefore end up in the
-# config snapshot written beside every run. Adding a model here without adding
-# it to this tuple is harmless; adding a credential-shaped field to anything in
-# this tuple is not, and a test refuses it.
-HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec,)
+class WorldConfig(BaseModel):
+    """Knobs for building the seeded world database (Stage 1).
+
+    These are experimental conditions, not conveniences: the seed and the
+    world's size decide which orders exist, which of them sit inside the
+    refund window, and therefore what every task generator can draw from.
+    Changing any of them changes every published number downstream.
+
+    The default seed must equal config.SEED, the one seed for everything that
+    draws a random number. It is written out as a literal because config.py
+    imports this module, so importing it back would be a cycle; a test pins
+    the two together instead.
+    """
+
+    model_config = _STRICT
+
+    seed: int = Field(default=20260729, ge=0)
+    customers: int = Field(default=500, gt=0)
+    orders: int = Field(default=2000, gt=0)
+    # Where the database lands. Relative paths resolve against the project
+    # root, not the working directory, so the command behaves the same from
+    # anywhere. The product catalogue is deliberately not a knob: it is a
+    # fixed hand-written list in db/catalogue.py, so its prices stay stable
+    # for the policy documents to refer to.
+    db_path: str = "data/backoffice.db"
+
+
+# Models that Hydra composes, and which therefore end up in the config
+# snapshot written beside every run. Adding a model here without adding it to
+# this tuple is harmless; adding a credential-shaped field to anything in this
+# tuple is not, and a test refuses it.
+HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig)
+
+# Registration is what makes the Pydantic models available to Hydra
+# composition. It lives here beside the models rather than in config_layer,
+# which is exactly why config.py and config_models.py are separate files
+# (PLAN.md 2): the registration happens at import time and belongs next to
+# the schemas it registers.
+register_config("base_world", WorldConfig)

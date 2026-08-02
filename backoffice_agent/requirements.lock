@@ -8,6 +8,10 @@ annotated-types==0.8.0
     # via pydantic
 anthropic==0.120.2
     # via backoffice-agent (pyproject.toml)
+antlr4-python3-runtime==4.9.3
+    # via
+    #   hydra-core
+    #   omegaconf
 anyio==4.14.2
     # via
     #   anthropic
@@ -17,6 +21,9 @@ certifi==2026.7.22
     # via
     #   httpcore
     #   httpx
+    #   requests
+charset-normalizer==3.4.9
+    # via requests
 coverage[toml]==7.15.2
     # via pytest-cov
 distro==1.9.0
@@ -33,20 +40,27 @@ httpx==0.28.1
     # via
     #   anthropic
     #   openai
+hydra-core==1.3.4
+    # via backoffice-agent (pyproject.toml)
 idna==3.18
     # via
     #   anyio
     #   httpx
+    #   requests
 iniconfig==2.3.0
     # via pytest
 jiter==0.16.0
     # via
     #   anthropic
     #   openai
+omegaconf==2.3.1
+    # via hydra-core
 openai==2.50.0
     # via backoffice-agent (pyproject.toml)
 packaging==26.2
-    # via pytest
+    # via
+    #   hydra-core
+    #   pytest
 pluggy==1.6.0
     # via
     #   pytest
@@ -68,12 +82,22 @@ pytest-cov==7.1.0
     # via backoffice-agent (pyproject.toml)
 python-dotenv==1.2.2
     # via backoffice-agent (pyproject.toml)
+pyyaml==6.0.3
+    # via
+    #   backoffice-agent (pyproject.toml)
+    #   omegaconf
+regex==2026.7.19
+    # via tiktoken
+requests==2.34.2
+    # via tiktoken
 ruff==0.16.0
     # via backoffice-agent (pyproject.toml)
 sniffio==1.3.1
     # via
     #   anthropic
     #   openai
+tiktoken==0.13.0
+    # via backoffice-agent (pyproject.toml)
 tqdm==4.70.0
     # via openai
 typing-extensions==4.16.0
@@ -86,3 +110,5 @@ typing-extensions==4.16.0
     #   typing-inspection
 typing-inspection==0.4.2
     # via pydantic
+urllib3==2.7.0
+    # via requests

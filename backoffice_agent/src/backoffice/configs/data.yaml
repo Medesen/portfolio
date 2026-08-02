@@ -1,0 +1,19 @@
+# Composition only. Schema and defaults come from the Pydantic WorldConfig,
+# registered in ConfigStore as base_world; this file selects it and carries
+# the four Hydra behaviour overrides, copied from config_driven_ml rather
+# than re-derived (PLAN.md 1.4): without them Hydra changes the working
+# directory, scatters output directories, and duplicates log lines.
+defaults:
+  - base_world
+  - override hydra/job_logging: stdout
+  - _self_
+
+hydra:
+  run:
+    dir: .
+  sweep:
+    dir: outputs/multirun
+    subdir: ${hydra.job.num}
+  output_subdir: null
+  job:
+    chdir: false
