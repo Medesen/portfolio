@@ -183,9 +183,9 @@ GRAFANA_PASSWORD=admin
 
 Training configurations in `config/`:
 
-- `train_config.yaml` — Default (balanced)
-- `train_config_quick.yaml` — Fast iteration
-- `prod.yaml` — Production (extensive search)
+- `train_config.yaml`: default (balanced)
+- `train_config_quick.yaml`: fast iteration
+- `prod.yaml`: production (extensive search)
 
 ---
 
@@ -209,11 +209,11 @@ make down-monitoring     # Stop monitoring
   preprocessing stages, plus an SLO compliance panel. Targets in [SLO.md](SLO.md)
 
 **Prometheus metrics:**
-- `churn_prediction_requests_total` — Request counts
-- `churn_prediction_request_duration_seconds` — Latency histogram
-- `churn_predictions_total` — Predictions by class
-- `churn_drift_detected_total` — Drift detection events
-- `churn_model_age_days` — Model age
+- `churn_prediction_requests_total`: request counts
+- `churn_prediction_request_duration_seconds`: latency histogram
+- `churn_predictions_total`: predictions by class
+- `churn_drift_detected_total`: drift detection events
+- `churn_model_age_days`: model age
 
 ---
 
@@ -236,7 +236,7 @@ make retrain       # Trigger retraining
 
 **PSI thresholds:**
 - < 0.1: No significant change
-- 0.1 – 0.25: Moderate change (monitor)
+- 0.1 to 0.25: Moderate change (monitor)
 - ≥ 0.25: Significant change (retrain)
 
 **Configuration** (docker-compose.yml):
@@ -252,7 +252,7 @@ environment:
 Retraining is rate-limited by an atomic file-lock reservation
 (`src/api/retraining.py`): concurrent triggers cannot launch duplicate runs,
 and a failed run still consumes the interval (crash-loop protection). A newly
-trained model is saved but never auto-deployed — deploy with `make restart`
+trained model is saved but never auto-deployed. Deploy it with `make restart`
 after reviewing `diagnostics/`.
 
 ---
@@ -292,8 +292,8 @@ kubectl scale deployment churn-prediction --replicas=5
 ```
 
 **Features:**
-- 3 replicas with auto-scaling (3–10 pods)
-- Resource limits (CPU: 250m–1000m, Memory: 512Mi–2Gi)
+- 3 replicas with auto-scaling (3 to 10 pods)
+- Resource limits (CPU: 250m to 1000m, Memory: 512Mi to 2Gi)
 - Health probes (liveness, readiness, startup)
 - ConfigMap for configuration
 - Ingress with TLS and rate limiting
@@ -357,7 +357,7 @@ make load-test     # Run load test (50 users, 60s)
 make load-test-ui  # Interactive UI at http://localhost:8089
 ```
 
-**SLO targets (CI):** p95 < 500ms, p99 < 1000ms, error rate < 1% — the CI job
+**SLO targets (CI):** p95 < 500ms, p99 < 1000ms, error rate < 1%. The CI job
 parses Locust output and fails on violations. Production targets and error
 budgets are documented in [SLO.md](SLO.md).
 
@@ -375,10 +375,10 @@ business costs. Training computes four strategies and saves them all in the
 model metadata; the API automatically applies the chosen (F1-maximizing)
 threshold:
 
-- **F1 Maximization** (default) — balances precision/recall for imbalanced data
-- **Precision-Constrained** — maximize recall with a minimum precision
-- **Top-K Selection** — flag exactly K highest-risk customers (budget constraints)
-- **Cost-Sensitive** — minimize expected cost when business costs are known
+- **F1 Maximization** (default): balances precision/recall for imbalanced data
+- **Precision-Constrained**: maximize recall with a minimum precision
+- **Top-K Selection**: flag exactly K highest-risk customers (budget constraints)
+- **Cost-Sensitive**: minimize expected cost when business costs are known
 
 View the threshold analysis plots at `diagnostics/threshold_analysis_*.png`.
 
@@ -404,8 +404,8 @@ cannot bypass the limit.
 
 SHA256 checksums validate model files:
 - Computed during training (a `.sha256` sidecar next to each model)
-- Verified during loading — the service **fails closed**: a checksum mismatch
-  or missing sidecar refuses to deserialize the model.
+- Verified during loading, where the service **fails closed**: a checksum
+  mismatch or missing sidecar refuses to deserialize the model.
   `ALLOW_UNVERIFIED_MODELS=true` is an explicit, logged dev override.
 
 ---
@@ -422,7 +422,7 @@ docker compose logs api   # Check if model loaded successfully
 **Port already in use:** edit `docker-compose.yml` to map a different host
 port (e.g. `"8001:8000"`).
 
-**Prometheus shows no targets:** `docker compose ps` — verify the API is
+**Prometheus shows no targets:** run `docker compose ps` and verify the API is
 healthy.
 
 **Cannot connect to the Docker daemon:** start Docker Desktop; verify with

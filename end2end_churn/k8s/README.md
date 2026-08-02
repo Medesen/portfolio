@@ -6,7 +6,7 @@ This directory contains Kubernetes manifests for deploying the Churn Prediction 
 > run against a real cluster you must, at minimum:
 > - **Build and push the image** to a registry and set it in `deployment.yaml`
 >   (it ships as `churn-service:latest`, a placeholder).
-> - **Populate the model volume** — a trained model + `.sha256` sidecar must be
+> - **Populate the model volume**: a trained model + `.sha256` sidecar must be
 >   present where the container expects them (the service fails closed without a
 >   valid checksum).
 > - **Mount training data** if you intend to use the `/retrain` endpoint (it runs
@@ -16,7 +16,7 @@ This directory contains Kubernetes manifests for deploying the Churn Prediction 
 >   `deployment.yaml` is `ReadWriteOnce`, which only works with 3 replicas while
 >   every pod lands on the same node (fine on minikube). For a real cluster,
 >   either bake the immutable model into the image, fetch it from object storage
->   in an initContainer, or use a `ReadOnlyMany` volume — see the NOTE in the
+>   in an initContainer, or use a `ReadOnlyMany` volume. See the NOTE in the
 >   PVC section of `deployment.yaml`.
 >
 > They are provided to show the intended production shape (replicas, HPA,
@@ -164,7 +164,7 @@ kubectl rollout restart deployment/churn-prediction-api
 
 ```bash
 # Create secret for service token
-# NOTE: the key must be `service-token` — deployment.yaml consumes
+# NOTE: the key must be `service-token`; deployment.yaml consumes
 # secretKeyRef key: service-token; a different key leaves pods stuck in
 # CreateContainerConfigError.
 kubectl create secret generic churn-secrets \
