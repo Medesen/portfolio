@@ -202,7 +202,7 @@ portfolio/
 │   ├── config/                # Training configurations
 │   ├── data/                  # Training data
 │   ├── Dockerfile             # Container definition
-│   ├── docker-compose.yml     # Orchestration (API, MLflow, monitoring)
+│   ├── docker-compose.yml     # Orchestration (API, Prometheus, Grafana)
 │   └── Makefile              # 40+ command shortcuts
 ├── config_driven_ml/           # Project 3: Hydra + Pydantic config layer
 │   ├── README.md               # Complete documentation
@@ -284,10 +284,11 @@ Each project is self-contained with its own:
 
 ### A note on the CI gates, which are deliberately not uniform
 
-`end2end_churn` runs a seven-job pipeline: blocking lint, format and type gates, unit,
-integration and end-to-end suites, a coverage floor on each, a Docker build with live API
-smoke tests, container vulnerability and secret scanning, and a load test with SLO
-validation. Every other project runs a single job: lint, the full suite, and a measured
+`end2end_churn` runs an eight-job pipeline (plus a summary job that decides the overall
+result): blocking lint, format and type gates, unit, integration and end-to-end suites, a
+separate job that runs the whole suite in one pass against a coverage floor, a Docker build
+with live API smoke tests, container vulnerability and secret scanning, and a load test with
+SLO validation. Every other project runs a single job: lint, the full suite, and a measured
 coverage floor, with the recommender additionally verifying its published numbers against
 committed result tables.
 
