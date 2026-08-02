@@ -18,7 +18,7 @@ A small, config-driven ML training pipeline built to demonstrate a pattern I con
 - Invalid values rejected with readable errors before any training starts
 - Named experiment configs that inherit from the base and change only what differs
 - Multirun sweeps: `mlctl train -m model=ridge,gbm seed=0,1,2`
-- A config snapshot, the exact held-out row indices (`split.json`, with a dataset checksum), and a SHA-256 sidecar for the model artifact saved with every run, so any run can be re-evaluated from its output directory and tampered or drifted artifacts are refused rather than silently rescored
+- A config snapshot, the exact held-out row indices (`split.json`, with a dataset checksum), and a SHA-256 sidecar for the model artifact saved with every run, so any run can be re-evaluated from its output directory, with a tampered artifact or a changed dataset refused rather than silently rescored (environment drift gets a warning)
 
 ---
 
@@ -104,7 +104,7 @@ pytest tests/
 
 Hydra and Pydantic each solve half of the configuration problem. Hydra gives you composition (defaults lists, config groups, CLI overrides, multirun sweeps) but its native structured configs are dataclass-based with weak validation. Pydantic gives you real schemas (constrained fields, discriminated unions, readable errors) but has no composition or override story. Most ML codebases pick one and live with the missing half. Bridging the two is a recognised pattern in the Hydra community (it comes up in Hydra's issue tracker and in several blog posts); this project is my own small, from-scratch implementation of it.
 
-The two libraries meet at a single boundary (`src/mlctl/config_layer.py`, ~100 lines):
+The two libraries meet at a single boundary (`src/mlctl/config_layer.py`, ~80 lines):
 
 1. **Pydantic models are the single source of truth.** Each config schema is defined once, with types, defaults, and constraints. A small converter registers them with Hydra's ConfigStore (required fields become Hydra's `???` marker, defaults are preserved). No duplicated dataclasses, no YAML/schema drift.
 
@@ -123,9 +123,13 @@ class GBMConfig(BaseModel):
     kind: Literal["gbm"] = "gbm"
     learning_rate: float = Field(default=0.1, gt=0, le=1)
     max_iter: int = Field(default=200, gt=0)
+    max_depth: int | None = Field(default=None, ge=1)
 
 ModelConfig = Annotated[Union[RidgeConfig, GBMConfig], Field(discriminator="kind")]
 ```
+
+(The real classes also set `extra="forbid"`, so an unknown or misspelled key, say
+`model.alpah=10`, is rejected at the boundary instead of being silently ignored.)
 
 A Pydantic discriminated union and a Hydra config group are the same idea approached from two directions: a closed set of alternatives, each with its own schema. Registering both models under the `model` group makes `mlctl train model=ridge` select the variant *and* validate its hyperparameters against the right schema in one motion.
 
@@ -236,7 +240,7 @@ model:
 
 ### Why both Hydra and Pydantic? Isn't one enough?
 
-They cover different failure modes. With Hydra alone, a typo'd or out-of-range value flows silently into your training code and fails late (or worse, doesn't fail). With Pydantic alone, you get validation but no composition: no config groups, no stored experiments, no `-m` sweeps, and every script grows its own argparse. The bridge is small (~100 lines) and each library does only what it's good at.
+They cover different failure modes. With Hydra alone, a typo'd or out-of-range value flows silently into your training code and fails late (or worse, doesn't fail). With Pydantic alone, you get validation but no composition: no config groups, no stored experiments, no `-m` sweeps, and every script grows its own argparse. The bridge is small (~80 lines) and each library does only what it's good at.
 
 ### Why such a simple ML task?
 
@@ -271,6 +275,6 @@ bundled with scikit-learn itself; no data files ship in this project.
 
 ---
 
-**Last Updated:** July 2026  
+**Last Updated:** August 2026  
 **Docker Support:** Linux, macOS, Windows  
 **Total Setup Time:** ~2 minutes
