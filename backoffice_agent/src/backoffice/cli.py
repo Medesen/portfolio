@@ -22,6 +22,7 @@ from backoffice.llm import build_client
 # so adding a stage's command is one line and the usage text follows.
 HYDRA_COMMANDS: dict[str, tuple[str, str]] = {
     "data": ("backoffice.world_cmd", "Build the seeded world database (Stage 1)"),
+    "tasks": ("backoffice.tasks_cmd", "Generate the task set with expected end states (Stage 3)"),
 }
 
 

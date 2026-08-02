@@ -1,4 +1,4 @@
-.PHONY: help setup test lint doctor data check-secrets hooks lock clean
+.PHONY: help setup test lint doctor data tasks check-secrets hooks lock clean
 
 # Targets run against a local virtual environment rather than a container.
 # Docker arrives at Stage 13, together with the Azure job image. When it does,
@@ -31,6 +31,9 @@ doctor: $(VENV)/bin/activate ## Report the resolved configuration and what exist
 
 data: $(VENV)/bin/activate ## Regenerate the seeded world database (deterministic; test asserts the hash)
 	@$(PY) -m backoffice.cli data
+
+tasks: $(VENV)/bin/activate ## Regenerate the task set with expected end states (deterministic)
+	@$(PY) -m backoffice.cli tasks
 
 test: $(VENV)/bin/activate ## Run the test suite
 	$(VENV)/bin/pytest tests/ -v

@@ -59,3 +59,50 @@ def content_sha256(db_path: Path) -> str:
 def file_sha256(path: Path) -> str:
     """SHA-256 of raw file bytes; used to assert same-environment determinism."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def diff_snapshots(before: Snapshot, after: Snapshot) -> dict[str, dict[str, list]]:
+    """What changed between two snapshots, table by table.
+
+    This is the shape an expected end state is stored in and the shape the
+    scorer will compare: not the whole world twice, but the delta. Per table
+    (only tables with changes appear):
+
+      added    full rows present after but not before, keyed by primary key
+      changed  rows present in both whose values differ, as the primary key
+               plus only the fields that changed, with their after-values
+      removed  rows present before but not after
+
+    Nothing in this project deletes rows (refunds are permanent, tickets
+    close rather than vanish, the audit table is append-only), so a
+    non-empty `removed` in real use is evidence of a broken harness, not a
+    behaviour. The diff still reports it rather than asserting, because a
+    diff that hides what it saw is worse than a loud surprise downstream.
+
+    The primary key is each row's first column, which SELECT * guarantees
+    for these tables because every schema declares the key first.
+    """
+    result: dict[str, dict[str, list]] = {}
+    for table, after_rows in after.items():
+        before_by_key = {next(iter(row.values())): row for row in before.get(table, [])}
+        after_by_key = {next(iter(row.values())): row for row in after_rows}
+
+        added = [row for key, row in after_by_key.items() if key not in before_by_key]
+        removed = [row for key, row in before_by_key.items() if key not in after_by_key]
+        changed = []
+        for key, row in after_by_key.items():
+            old = before_by_key.get(key)
+            if old is not None and old != row:
+                fields = {column: value for column, value in row.items() if old[column] != value}
+                changed.append({"key": key, "fields": fields})
+
+        if added or removed or changed:
+            entry: dict[str, list] = {}
+            if added:
+                entry["added"] = added
+            if changed:
+                entry["changed"] = changed
+            if removed:
+                entry["removed"] = removed
+            result[table] = entry
+    return result

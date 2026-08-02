@@ -267,11 +267,29 @@ class WorldConfig(BaseModel):
     db_path: str = "data/backoffice.db"
 
 
+class TasksConfig(BaseModel):
+    """Knobs for generating the task set (Stage 3).
+
+    Same discipline as WorldConfig: these are experimental conditions. The
+    seed decides which customers and orders the generators draw, and
+    per_generator decides N, which every confidence interval depends on.
+    The default seed is pinned to config.SEED by the same test that pins
+    WorldConfig's.
+    """
+
+    model_config = _STRICT
+
+    seed: int = Field(default=20260729, ge=0)
+    per_generator: int = Field(default=15, gt=0)
+    db_path: str = "data/backoffice.db"
+    out_path: str = "data/tasks/tasks.jsonl"
+
+
 # Models that Hydra composes, and which therefore end up in the config
 # snapshot written beside every run. Adding a model here without adding it to
 # this tuple is harmless; adding a credential-shaped field to anything in this
 # tuple is not, and a test refuses it.
-HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig)
+HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig, TasksConfig)
 
 # Registration is what makes the Pydantic models available to Hydra
 # composition. It lives here beside the models rather than in config_layer,
@@ -279,3 +297,4 @@ HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig)
 # (PLAN.md 2): the registration happens at import time and belongs next to
 # the schemas it registers.
 register_config("base_world", WorldConfig)
+register_config("base_tasks", TasksConfig)
