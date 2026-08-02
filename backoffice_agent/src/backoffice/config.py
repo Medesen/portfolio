@@ -115,9 +115,10 @@ TOOL_CALL_VALIDITY_FLOOR = 0.95
 # page's cached-input price over its input price; no page lists any
 # cache-write price, so writes bill as plain input and the multiplier is 1.
 #
-# PROBED ON THE WIRE, 2026-07-30, four runs of scripts/probe_models.py,
-# $0.0021 in total. Everything below is a wire-verified fact rather than an
-# assumption:
+# PROBED ON THE WIRE: four runs of scripts/probe_models.py on 2026-07-30
+# ($0.0021) and a fifth on 2026-08-02 ($0.0008), which re-verified every
+# fact below unchanged. Everything below is a wire-verified fact rather
+# than an assumption:
 #   - The wire protocol: all three candidates complete full round trips
 #     through our adapter, speaking the OpenAI protocol.
 #   - gpt-5-mini refuses temperature 0: "only the default (1) value is
@@ -139,9 +140,10 @@ TOOL_CALL_VALIDITY_FLOOR = 0.95
 #     the same run. The switch lives in extra_params below; losing it would
 #     silently reintroduce hidden reasoning, so a test pins it.
 #   - DeepSeek-V4-Flash is clean: temperature 0 accepted, no reasoning
-#     evidence seen. Its first-call latency varies widely across runs (8.4,
-#     5.6, 1.0, 5.3 seconds for a three-token reply); cause unknown, worth
-#     watching at the bake-off where wall-clock is a real metric.
+#     evidence seen. Its first-call latency varies wildly across runs (8.4,
+#     5.6, 1.0, 5.3, then 61.4 seconds for a three-token reply on the fifth
+#     run); cause unknown. The bake-off must treat this as a candidate
+#     property to measure, not a nuisance: wall-clock is a real metric.
 BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
     # Stand-in for gpt-5-nano, the model the plan wanted, which carries zero
     # quota on a new subscription. If a later quota request succeeds, deploy

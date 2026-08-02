@@ -87,9 +87,9 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
         )
     print(
         "\n  Model IDs, prices, the api column and every reasoning switch are\n"
-        "  confirmed on the wire, four probe runs, 2026-07-30. Not yet measured:\n"
-        "  prompt caching on a real-length prefix, which the bake-off checks by\n"
-        "  reading cache-hit counts on repeated identical calls."
+        "  confirmed on the wire, five probe runs, latest 2026-08-02. Not yet\n"
+        "  measured: prompt caching on a real-length prefix, which the bake-off\n"
+        "  checks by reading cache-hit counts on repeated identical calls."
     )
     return 0
 
