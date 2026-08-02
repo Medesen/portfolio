@@ -1,0 +1,4 @@
+customers: 500
+db_path: data/backoffice.db
+orders: 2000
+seed: 20260729

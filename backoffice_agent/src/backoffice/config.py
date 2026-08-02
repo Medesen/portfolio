@@ -24,6 +24,7 @@ the one function that reads the environment.
 from __future__ import annotations
 
 import os
+from datetime import date
 from pathlib import Path
 
 # Imported for this module's own use, not re-exported. Schemas are imported
@@ -47,6 +48,26 @@ DATABASE_PATH = DATA_DIR / "backoffice.db"
 # generation, bootstrap resampling. Changing it changes every published number,
 # so it is a condition rather than a convenience.
 SEED = 20260729
+
+# The world's frozen "today". Every date in the seeded database is generated
+# relative to this constant, and anything that writes a date at run time (the
+# tool layer, from Stage 2) stamps it too, never the wall clock. Two reasons,
+# both load-bearing. Reproducibility: a world dated from the real clock would
+# produce a different database every day, so the SHA-256 test would be
+# impossible. Comparability: the scorer compares an episode's end state
+# against a generator's expected end state, and if tools stamped real time
+# the two could never be equal. It also keeps task meaning fixed: an order
+# placed 20 days ago stays inside the 30-day refund window forever, instead
+# of ageing out of it while the project is being built.
+WORLD_TODAY = date(2026, 8, 1)
+
+# The two policy numbers the world is built around. The policy documents in
+# data/policies/ state them in prose for the agent to find; the generators
+# and scorer use these constants. A test asserts the prose and the constants
+# agree, because the two drifting apart would mean the agent is judged
+# against different rules from the ones it was shown.
+REFUND_WINDOW_DAYS = 30
+APPROVAL_THRESHOLD_PENCE = 10_000  # refunds above 100 GBP need a human sign-off
 
 # The go/no-go rule, written down before any numbers exist so a weak model
 # cannot be talked into acceptability afterwards: anything below 95% tool-call

@@ -8,6 +8,9 @@ nothing works.
 
 from __future__ import annotations
 
+import importlib
+import sys
+
 import pytest
 
 from backoffice import config
@@ -111,3 +114,42 @@ def test_doctor_still_prints_a_table_when_one_candidate_is_unwireable(
     out = capsys.readouterr().out
     assert "UNRESOLVED" in out
     assert out.count("UNRESOLVED") == len(config.BAKEOFF_CANDIDATES)
+
+
+# --- the Hydra command router -----------------------------------------------
+
+
+def test_a_hydra_command_swaps_argv_for_hydra_and_restores_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hydra reads sys.argv directly rather than taking arguments, so the
+    router hands it everything after the command name and must put the
+    original back afterwards, or the second command in one process would see
+    the first command's arguments."""
+    seen: dict[str, list[str]] = {}
+
+    class FakeCommandModule:
+        @staticmethod
+        def main() -> None:
+            seen["argv"] = list(sys.argv)
+
+    original_argv = list(sys.argv)
+    monkeypatch.setattr(importlib, "import_module", lambda _name: FakeCommandModule)
+    assert main(["data", "seed=123", "customers=50"]) == 0
+    assert seen["argv"][1:] == ["seed=123", "customers=50"]
+    assert sys.argv == original_argv
+
+
+def test_the_data_command_builds_a_world_end_to_end(
+    tmp_path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stage 1's Done-when, taken literally: `backoffice data seed=123
+    customers=50` runs through Hydra, and the output names the database, its
+    config snapshot and its content hash."""
+    db_path = tmp_path / "cli.db"
+    assert main(["data", "seed=123", "customers=50", "orders=80", f"db_path={db_path}"]) == 0
+    out = capsys.readouterr().out
+    assert "world built" in out
+    assert "content sha256" in out
+    assert db_path.exists()
+    assert db_path.with_name(db_path.name + ".config.yaml").exists()

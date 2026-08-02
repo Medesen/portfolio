@@ -1,18 +1,28 @@
 """Command-line entry point. Grows a subcommand per stage.
 
-Right now it does one useful thing: report what the project can see, without
-calling a model or needing a key. That is the fastest way to tell a broken
-setup from a broken idea, which matters because this project talks to a paid
-service over a network.
+Two kinds of command live behind the one `backoffice` name, routed by the
+first argument. Hydra commands (`data`, and more as the stages land) take
+`key=value` overrides, compose their config and validate it at the boundary.
+`doctor` stays on plain argparse, deliberately: it is the thing you run when
+everything else is broken, including when the config will not compose, so it
+must not depend on composition working.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
 
 from backoffice import __version__, config
 from backoffice.llm import build_client
+
+# Hydra commands: name -> (module with a Hydra-decorated main, help text).
+# Registered as data rather than an if/elif tree, matching config_driven_ml,
+# so adding a stage's command is one line and the usage text follows.
+HYDRA_COMMANDS: dict[str, tuple[str, str]] = {
+    "data": ("backoffice.world_cmd", "Build the seeded world database (Stage 1)"),
+}
 
 
 def _cmd_doctor(_: argparse.Namespace) -> int:
@@ -84,8 +94,40 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
     return 0
 
 
+def _run_hydra_command(name: str, overrides: list[str]) -> int:
+    """Hand a command to Hydra, which reads sys.argv itself.
+
+    sys.argv is swapped for the duration and restored afterwards, so calling
+    this from tests or from another process leaves no trace. Hydra handles
+    its own errors: a bad override or a failed validation raises SystemExit
+    with a readable message rather than returning here.
+    """
+    module_name, _ = HYDRA_COMMANDS[name]
+    saved_argv = sys.argv
+    sys.argv = [f"backoffice {name}", *overrides]
+    try:
+        importlib.import_module(module_name).main()
+    finally:
+        sys.argv = saved_argv
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="backoffice", description=__doc__)
+    args = sys.argv[1:] if argv is None else argv
+    if args and args[0] in HYDRA_COMMANDS:
+        return _run_hydra_command(args[0], args[1:])
+
+    hydra_lines = "\n".join(
+        f"  {name:<10} {help_text}  (takes key=value overrides)"
+        for name, (_, help_text) in HYDRA_COMMANDS.items()
+    )
+    epilog = f"hydra commands:\n{hydra_lines}\n\nexample:\n  backoffice data seed=123 customers=50"
+    parser = argparse.ArgumentParser(
+        prog="backoffice",
+        description=__doc__,
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--version", action="version", version=__version__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -94,8 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     doctor.set_defaults(func=_cmd_doctor)
 
-    args = parser.parse_args(argv)
-    return args.func(args)
+    parsed = parser.parse_args(args)
+    return parsed.func(parsed)
 
 
 if __name__ == "__main__":

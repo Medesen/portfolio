@@ -1,4 +1,4 @@
-.PHONY: help setup test lint doctor check-secrets hooks lock clean
+.PHONY: help setup test lint doctor data check-secrets hooks lock clean
 
 # Targets run against a local virtual environment rather than a container.
 # Docker arrives at Stage 13, together with the Azure job image. When it does,
@@ -29,6 +29,9 @@ setup: $(VENV)/bin/activate hooks ## Create the virtual environment and install 
 doctor: $(VENV)/bin/activate ## Report the resolved configuration and what exists on disk
 	@$(PY) -m backoffice.cli doctor
 
+data: $(VENV)/bin/activate ## Regenerate the seeded world database (deterministic; test asserts the hash)
+	@$(PY) -m backoffice.cli data
+
 test: $(VENV)/bin/activate ## Run the test suite
 	$(VENV)/bin/pytest tests/ -v
 
@@ -43,7 +46,10 @@ hooks: ## Install the pre-commit hook that blocks credentials (once per clone)
 	@./scripts/install_hooks.sh
 
 lock: $(VENV)/bin/activate ## Regenerate requirements.lock from pyproject.toml (maintainer only)
-	$(PIP) install --quiet pip-tools
+	# pip-tools 7.6 imports pip internals that pip 26 removed, so this target
+	# holds pip below 26 while compiling. Found empirically 2026-08-01; drop
+	# the pin when a pip-tools release supports current pip.
+	$(PIP) install --quiet pip-tools "pip<26"
 	$(VENV)/bin/pip-compile --extra=dev --output-file=requirements.lock pyproject.toml
 
 clean: ## Remove the virtual environment and tooling caches
