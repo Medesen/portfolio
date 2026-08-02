@@ -74,16 +74,16 @@ Write-Host "The forecasting pipeline is ready to use!" -ForegroundColor White
 Write-Host ""
 Write-Host "Try these commands:" -ForegroundColor White
 Write-Host ""
-Write-Host "  # Backtest the global LightGBM (point + P10/P50/P90 quantiles, ~10 min)" -ForegroundColor Gray
+Write-Host "  # Backtest the global LightGBM (point + P10/P50/P90 quantiles, ~2 min)" -ForegroundColor Gray
 Write-Host "  docker compose run --rm demandcast backtest --model lgbm" -ForegroundColor White
 Write-Host ""
-Write-Host "  # Backtest SARIMAX on the 8 high-volume SKUs (~10 min)" -ForegroundColor Gray
+Write-Host "  # Backtest SARIMAX on the 8 high-volume SKUs (~6 min)" -ForegroundColor Gray
 Write-Host "  docker compose run --rm demandcast backtest --model sarimax" -ForegroundColor White
 Write-Host ""
-Write-Host "  # Apples-to-apples: LightGBM on the same 8 SKUs" -ForegroundColor Gray
+Write-Host "  # Apples-to-apples: LightGBM on the same 8 SKUs (~20 s)" -ForegroundColor Gray
 Write-Host "  docker compose run --rm demandcast backtest --model lgbm --subset sarimax" -ForegroundColor White
 Write-Host ""
-Write-Host "  # Estimate the promotion lift (PPML fixed-effects regression, ~5 min)" -ForegroundColor Gray
+Write-Host "  # Estimate the promotion lift (PPML fixed-effects regression, ~20 s)" -ForegroundColor Gray
 Write-Host "  docker compose run --rm demandcast promo-lift" -ForegroundColor White
 Write-Host ""
 Write-Host "================================================================================" -ForegroundColor Green

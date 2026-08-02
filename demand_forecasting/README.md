@@ -65,26 +65,32 @@ make setup        # Linux/macOS/WSL2/Git Bash
 
 ### Try It Out
 
+The timings below were measured in Docker on a six-core desktop (i7-8700K, 2017).
+Treat them as a rough guide: the LightGBM runs use every core you have, the
+SARIMAX ones are mostly single-core and follow your clock speed instead.
+
 ```bash
-# Global LightGBM: point + P10/P50/P90 quantile forecasts (~10 min)
+# Global LightGBM: point + P10/P50/P90 quantile forecasts (~2 min)
 make backtest ARGS="--model lgbm"
 
-# SARIMAX on the 8 high-volume SKUs (~10 min)
+# SARIMAX on the 8 high-volume SKUs (~6 min)
 make backtest ARGS="--model sarimax"
 
-# Apples-to-apples: LightGBM restricted to the same 8 SKUs
+# Apples-to-apples: LightGBM restricted to the same 8 SKUs (~20 s)
 make backtest ARGS="--model lgbm --subset sarimax"
 
-# Promotion-lift estimation (PPML + OLS robustness, ~5 min)
+# Promotion-lift estimation (PPML + OLS robustness, ~20 s)
 make promo-lift
 
 # Plot a 28-day forecast with its uncertainty band
+# (reads the lgbm predictions, so run that backtest first)
 make plot
 
-# Reproduce every number in this README and DATA_NOTES in one go (~50-60 min)
+# Reproduce every number in this README and DATA_NOTES in one go (~12 min)
 make reproduce
 
 # Then verify the README's headline numbers against the fresh outputs
+# (runs on the host with plain Python: no Docker, no project dependencies)
 make check-readme
 ```
 
@@ -179,6 +185,7 @@ demand_forecasting/
 │   └── main.py                  # CLI: backtest / promo-lift / plot-forecast
 ├── tests/                       # 29 tests incl. leakage + estimator-recovery
 ├── assets/                      # Example forecast figure
+├── scripts/check_readme.py      # Verifies README + DATA_NOTES numbers against outputs/
 ├── Dockerfile / docker-compose.yml / Makefile / setup.sh / setup.ps1
 └── outputs/                     # Backtest predictions & scores (gitignored)
 ```
@@ -196,16 +203,16 @@ demand_forecasting/
 The code in this project is MIT-licensed. See the repository
 [LICENSE](../LICENSE).
 
-Bundled dataset: "Hierarchical Sales Data" (UCI #611 / Mendeley `njdkntcpc9`), CC BY; details and citation in [data/raw/README.md](data/raw/README.md). Please cite Mancuso, Piccialli & Sudoso (2021), *Expert Systems with Applications* 182:115102 if you reuse the data.
+Bundled dataset: "Hierarchical Sales Data" (UCI #611 / Mendeley `njdkntcpc9`). The two sources list the licence differently: UCI says CC BY 4.0, the Mendeley record says CC BY-NC 3.0. Both permit redistribution with attribution, which is all this repository does. If you plan to reuse the data commercially, start from the stricter of the two. Details and citation in [data/raw/README.md](data/raw/README.md). Please cite Mancuso, Piccialli & Sudoso (2021), *Expert Systems with Applications* 182:115102 if you reuse the data.
 
 ## Troubleshooting
 
 - **`docker-compose: command not found`**: this project needs Compose V2 (`docker compose`). Upgrade Docker, or see the portfolio root README for workarounds.
 - **Permission errors on `outputs/`**: run `make` targets (they create the directory host-side first) or `mkdir outputs` before `docker compose run`.
-- **Slow SARIMAX/LightGBM backtests**. Expected: 12 folds × per-series fits (SARIMAX) or 12 × 4 boosted models (LightGBM). Each prints per-fold progress; ~10 min apiece on a modern laptop.
+- **Slow SARIMAX/LightGBM backtests**. Expected: 12 folds × per-series fits (SARIMAX) or 12 × 4 boosted models (LightGBM). Neither prints anything until the whole backtest is done, so a silent terminal means it is working, not hanging. On the machine described above, SARIMAX takes about 6 minutes and LightGBM about 2.
 
 ---
 
-**Last Updated:** July 2026  
+**Last Updated:** August 2026  
 **Docker Support:** Linux, macOS, Windows  
 **Total Setup Time:** ~5 minutes

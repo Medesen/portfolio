@@ -28,7 +28,7 @@ promo-lift: outputs build ## Fixed-effects promotion-lift estimation (PPML + OLS
 plot: outputs build ## Plot an example 28-day forecast with P10-P90 band (run lgbm backtest first)
 	docker compose run --rm demandcast plot-forecast
 
-reproduce: outputs build ## Reproduce every number in the README and DATA_NOTES (~50-60 min)
+reproduce: outputs build ## Reproduce every number in the README and DATA_NOTES (~12 min)
 	docker compose run --rm demandcast backtest --model naive
 	docker compose run --rm demandcast backtest --model seasonal_naive
 	docker compose run --rm demandcast backtest --model lgbm
