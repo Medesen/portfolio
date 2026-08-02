@@ -202,10 +202,11 @@ make monitoring-status   # Health check all services
 make down-monitoring     # Stop monitoring
 ```
 
-**Grafana dashboards:**
-- Churn API Overview (latency, throughput, errors)
-- Latency & SLO Monitoring (p50, p95, p99) — targets in [SLO.md](SLO.md)
-- ML Metrics (drift, predictions, model age)
+**Grafana dashboards** (two, auto-provisioned from `grafana/provisioning/dashboards/`):
+- Churn Prediction Service Overview: throughput, error rate and response times, plus the
+  prediction-probability distribution, predictions by class, and drift detections
+- Churn API Latency & SLO Monitoring: p50/p95/p99 for the request, model-inference and
+  preprocessing stages, plus an SLO compliance panel. Targets in [SLO.md](SLO.md)
 
 **Prometheus metrics:**
 - `churn_prediction_requests_total` — Request counts

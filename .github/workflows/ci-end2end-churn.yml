@@ -75,10 +75,12 @@ jobs:
 
       - name: Type check with mypy - full tree (advisory, non-blocking)
         run: |
-          # Burn-down list: ~70 remaining errors, concentrated in src/config.py,
-          # src/utils/drift.py, src/utils/io.py, src/evaluation/ and
-          # src/models/model_factory.py - mostly ML-library interface friction.
-          # Modules move to the blocking step above as they are cleaned.
+          # Burn-down list: 45 remaining errors across 8 files (measured
+          # 2026-08-02), concentrated in src/config.py, src/utils/drift.py,
+          # src/utils/io.py and src/models/model_factory.py, with a handful
+          # left in src/evaluation/ and src/utils/ - mostly ML-library
+          # interface friction. Modules move to the blocking step above as
+          # they are cleaned.
           mypy src/ serve.py train.py --config-file pyproject.toml || echo "Type checking issues found (advisory, non-blocking)"
 
   # =============================================================================
