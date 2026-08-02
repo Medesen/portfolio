@@ -82,7 +82,7 @@ A forecasting system I built to compare classical and ML approaches the way time
 **Highlights:**
 - Rolling-origin evaluation: 12 expanding-window folds × 28-day horizon
 - Metrics chosen for zero-inflated count data (MASE/WAPE, not sMAPE) with reasoning on record
-- Quantile forecasts with pinball loss and interval-coverage evaluation (0.778 vs 0.80 target)
+- Quantile forecasts with pinball loss and interval-coverage evaluation (0.782 vs 0.80 target)
 - PPML promo-lift estimation with SKU fixed effects and stated identification assumptions
 - Leakage tests that corrupt the future and assert forecasts don't move
 - 29 tests, ~5 minute setup, fully reproducible (`make reproduce` regenerates every README number)
