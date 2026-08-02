@@ -1,0 +1,12 @@
+db_path: data/backoffice.db
+dry_run: false
+limit: null
+max_output: 1024
+model_labels:
+- gpt-5-mini
+- DeepSeek-V4-Flash
+- Kimi-K2.6
+n_boot: 10000
+out_dir: outputs/bakeoff
+requests_path: data/bakeoff/requests.jsonl
+seed: 20260729

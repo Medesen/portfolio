@@ -232,10 +232,22 @@ BAKEOFF_CANDIDATES: tuple[ModelSpec, ...] = (
 # (not a copy) is what keeps prices and switches from drifting.
 DEV_MODEL: ModelSpec = next(c for c in BAKEOFF_CANDIDATES if c.label == "DeepSeek-V4-Flash")
 
-# Set once the bake-off has run. Left as None on purpose: the workhorse is a
-# measurement, not a guess, and a placeholder here would quietly become the
-# answer. Stage 0 fills it in and the README states which one won and why.
-WORKHORSE: ModelSpec | None = None
+# The bake-off ran on 2026-08-02: twenty requests per candidate through the
+# S2-embryo loop, artifacts in outputs/bakeoff/bakeoff-20260802-172126. All
+# three candidates cleared the 95% validity floor at exactly 100%, 345 tool
+# calls without one malformed, so validity chose nobody and the pinned rule
+# fell through to cost. The measured order reversed the list-price
+# intuition: gpt-5-mini was cheapest per request ($0.0013 against DeepSeek's
+# $0.0033 and Kimi's $0.0082, driven by an 86% cache-read share and a fifth
+# of DeepSeek's output tokens), four times faster per call, and the only
+# candidate whose rate limit has headroom (50 of 500 requests/minute,
+# raisable free; the other two are permanently capped at 20). Chosen by the
+# owner on 2026-08-02. Trade-offs accepted with the choice, both README
+# items: the earliest retirement of the three (2027-02-06, clear of the
+# plan's timeline) and the temperature-1 condition its platform imposes.
+# Identity with the candidate entry (not a copy) keeps prices and switches
+# from drifting, the same arrangement as DEV_MODEL.
+WORKHORSE: ModelSpec | None = next(c for c in BAKEOFF_CANDIDATES if c.label == "gpt-5-mini")
 
 
 def load_settings(env_file: Path | None = None) -> Settings:

@@ -1,0 +1,44 @@
+bake-off: tool-call validity and cost.
+the floor: 95% per-call validity, pinned in config before any
+numbers existed. A call is valid when its arguments parse and it names a
+tool that exists; a refusal by the tool layer stays valid.
+
+gpt-5-mini
+  requests               20 (stops: completed 20)
+  model calls            115; tool calls 95, valid 95
+  tool-call validity     100.0% [100.0%, 100.0%] pooled over 95 calls
+  against the floor      clears the floor
+  cost                   $0.0257 total; $0.0013 per request
+  latency per call       mean 2.4s, max 5.2s
+  tokens                 276129 in (238848 cache reads), 5226 out
+  reasoning              0 reasoning tokens; 0 call(s) with a hidden transcript (both must be zero: the off switches are pinned conditions)
+  platform               0 rejection(s); 0 exhausted throttle(s)
+  projected full sweep   ~$0.5792 for 450 episodes at this per-request cost (arithmetic, errs expensive: S0 and S1 episodes are single calls)
+
+DeepSeek-V4-Flash
+  requests               20 (stops: completed 20)
+  model calls            135; tool calls 139, valid 139
+  tool-call validity     100.0% [100.0%, 100.0%] pooled over 139 calls
+  against the floor      clears the floor
+  cost                   $0.0654 total; $0.0033 per request
+  latency per call       mean 10.5s, max 74.5s
+  tokens                 487766 in (226560 cache reads), 18482 out
+  reasoning              0 reasoning tokens; 0 call(s) with a hidden transcript (both must be zero: the off switches are pinned conditions)
+  platform               0 rejection(s); 0 exhausted throttle(s)
+  projected full sweep   ~$1.4715 for 450 episodes at this per-request cost (arithmetic, errs expensive: S0 and S1 episodes are single calls)
+
+Kimi-K2.6
+  requests               20 (stops: completed 19, max_model_calls 1)
+  model calls            119; tool calls 111, valid 111
+  tool-call validity     100.0% [100.0%, 100.0%] pooled over 111 calls
+  against the floor      clears the floor
+  cost                   $0.1646 total; $0.0082 per request
+  latency per call       mean 9.8s, max 25.0s
+  tokens                 330309 in (218112 cache reads), 5783 out
+  reasoning              0 reasoning tokens; 0 call(s) with a hidden transcript (both must be zero: the off switches are pinned conditions)
+  platform               0 rejection(s); 0 exhausted throttle(s)
+  projected full sweep   ~$3.7039 for 450 episodes at this per-request cost (arithmetic, errs expensive: S0 and S1 episodes are single calls)
+
+the thin-sample caveat, pinned with the floor: this many calls measures
+a true 95% rate give or take three to four points, which is why the
+verdict reads the interval, not the point. Unresolved means more calls.

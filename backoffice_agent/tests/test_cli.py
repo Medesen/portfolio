@@ -42,7 +42,9 @@ def test_doctor_succeeds_with_nothing_configured(
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "not built yet" in out
-    assert "not chosen yet" in out
+    # The workhorse is configuration, not disk state, so it reports its
+    # 2026-08-02 choice even on a machine where nothing has been built.
+    assert "workhorse model   gpt-5-mini" in out
 
 
 @pytest.mark.usefixtures("no_credentials")

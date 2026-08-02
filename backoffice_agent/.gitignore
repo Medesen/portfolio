@@ -33,3 +33,11 @@ outputs/*
 outputs/runs/*
 # The Stage 5 floor: S0 on the dev model, 12.0% [7.3%, 17.3%], 2026-08-02.
 !outputs/runs/s0-DeepSeek-V4-Flash-20260802-150637/
+# The Stage 6 arm: S1 on the dev model, 8.7% [4.7%, 13.3%], measurably more
+# harmful than the floor and not measurably better, 2026-08-02.
+!outputs/runs/s1-DeepSeek-V4-Flash-20260802-182609/
+# The bake-off: all three candidates at 100% tool-call validity, so cost and
+# speed chose the workhorse; the evidence behind config.WORKHORSE.
+!outputs/bakeoff/
+outputs/bakeoff/*
+!outputs/bakeoff/bakeoff-20260802-172126/

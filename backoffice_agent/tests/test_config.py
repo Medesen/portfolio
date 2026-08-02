@@ -20,14 +20,21 @@ def test_paths_hang_off_the_project_root() -> None:
         assert config.PROJECT_ROOT in path.parents
 
 
-def test_workhorse_is_unset_until_the_bakeoff_has_run() -> None:
-    """A placeholder here would quietly become the chosen model.
+def test_the_workhorse_is_the_bakeoff_winner_with_reasoning_off() -> None:
+    """Filled from the 2026-08-02 bake-off table, the owner's decision.
 
-    When Stage 0 sets it, this test changes to assert the chosen model is one
-    of the candidates and has reasoning switched off. Until then, the useful
-    assertion is that nobody guessed.
+    All three candidates tied at exactly 100% tool-call validity, so the
+    pinned rule fell through to cost and speed, where gpt-5-mini measured
+    cheapest and fastest. The assertions the plan requires of the winner:
+    it is one of the candidates, by identity rather than by copy, so its
+    prices and reasoning switch cannot drift from the candidate entry;
+    and it does not reason, because a reasoning workhorse would collapse
+    the S0-to-S2 gap for reasons unrelated to control flow.
     """
-    assert config.WORKHORSE is None
+    assert any(config.WORKHORSE is candidate for candidate in config.BAKEOFF_CANDIDATES)
+    assert config.WORKHORSE.label == "gpt-5-mini"
+    assert config.WORKHORSE.reasoning is False
+    assert config.WORKHORSE.extra_params.get("reasoning_effort") == "minimal"
 
 
 def test_reasoning_flags_match_what_the_probe_established() -> None:

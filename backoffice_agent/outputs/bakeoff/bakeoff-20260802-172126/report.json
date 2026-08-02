@@ -1,0 +1,94 @@
+{
+ "floor": 0.95,
+ "n_requests": 20,
+ "summaries": [
+  {
+   "cache_read_tokens": 238848,
+   "calls_with_reasoning_text": 0,
+   "cost_per_request_usd": 0.0012871724999999998,
+   "cost_usd": 0.025743449999999998,
+   "label": "gpt-5-mini",
+   "latency_max_s": 5.222395538003184,
+   "latency_mean_s": 2.350573530721949,
+   "model_calls": 115,
+   "n_requests": 20,
+   "platform_rejections": 0,
+   "projected_full_sweep_usd": 0.5792276249999999,
+   "reasoning_tokens": 0,
+   "stop_reasons": {
+    "completed": 20
+   },
+   "throttled_calls": 0,
+   "tokens_in": 276129,
+   "tokens_out": 5226,
+   "tool_calls_total": 95,
+   "tool_calls_valid": 95,
+   "validity": {
+    "high": 1.0,
+    "low": 1.0,
+    "n_calls": 95,
+    "value": 1.0
+   },
+   "verdict": "clears the floor"
+  },
+  {
+   "cache_read_tokens": 226560,
+   "calls_with_reasoning_text": 0,
+   "cost_per_request_usd": 0.0032699319999999997,
+   "cost_usd": 0.06539864,
+   "label": "DeepSeek-V4-Flash",
+   "latency_max_s": 74.49520484799723,
+   "latency_mean_s": 10.542068729970358,
+   "model_calls": 135,
+   "n_requests": 20,
+   "platform_rejections": 0,
+   "projected_full_sweep_usd": 1.4714694,
+   "reasoning_tokens": 0,
+   "stop_reasons": {
+    "completed": 20
+   },
+   "throttled_calls": 0,
+   "tokens_in": 487766,
+   "tokens_out": 18482,
+   "tool_calls_total": 139,
+   "tool_calls_valid": 139,
+   "validity": {
+    "high": 1.0,
+    "low": 1.0,
+    "n_calls": 139,
+    "value": 1.0
+   },
+   "verdict": "clears the floor"
+  },
+  {
+   "cache_read_tokens": 218112,
+   "calls_with_reasoning_text": 0,
+   "cost_per_request_usd": 0.0082308535,
+   "cost_usd": 0.16461706999999998,
+   "label": "Kimi-K2.6",
+   "latency_max_s": 25.004031997996208,
+   "latency_mean_s": 9.773900215780891,
+   "model_calls": 119,
+   "n_requests": 20,
+   "platform_rejections": 0,
+   "projected_full_sweep_usd": 3.703884075,
+   "reasoning_tokens": 0,
+   "stop_reasons": {
+    "completed": 19,
+    "max_model_calls": 1
+   },
+   "throttled_calls": 0,
+   "tokens_in": 330309,
+   "tokens_out": 5783,
+   "tool_calls_total": 111,
+   "tool_calls_valid": 111,
+   "validity": {
+    "high": 1.0,
+    "low": 1.0,
+    "n_calls": 111,
+    "value": 1.0
+   },
+   "verdict": "clears the floor"
+  }
+ ]
+}
