@@ -55,7 +55,7 @@ The training pipeline handles three algorithms with automated hyperparameter tun
 
 The API layer is a decomposed FastAPI application (`src/api`): an app factory wires route modules (predict, health, drift, retrain), four middleware layers (request tracing, timeout protection, Prometheus metrics, streaming body-size enforcement), optional constant-time bearer-token auth, and sanitising error handlers that log everything but leak nothing. Drift detection monitors numeric features (mean/std + KS test), categorical features (PSI), and prediction distributions; retraining triggers go through an atomic file-lock reservation so concurrent triggers can't launch duplicate runs.
 
-The monitoring stack uses Prometheus and Grafana with three dashboards (API overview, latency/SLO, ML metrics). Deployment is fully containerised, with Kubernetes manifests including auto-scaling, health probes, and resource limits.
+The monitoring stack uses Prometheus and Grafana with two auto-provisioned dashboards: a service overview (throughput, error rate, response times, prediction-probability distribution, drift detections) and a latency/SLO board (p50/p95/p99 for the request, model-inference and preprocessing stages, plus an SLO compliance panel). Deployment is fully containerised, with Kubernetes manifests including auto-scaling, health probes, and resource limits.
 
 ### Key Technical Decisions
 
@@ -65,7 +65,7 @@ The monitoring stack uses Prometheus and Grafana with three dashboards (API over
 
 **Entry points as thin shims:** `serve.py` and `train.py` only exist to keep deployment surfaces stable (`uvicorn serve:app`, `python train.py`). The logic lives in `src/api` and `src/training`, where it is imported, typed, and measured by coverage like everything else.
 
-**Gradual typing boundary:** The serving and training packages are mypy-clean under a strict configuration and CI *blocks* on them staying clean. Older analytics modules (~70 remaining errors, mostly ML-library interface friction) run as an advisory burn-down list: the boundary moves as modules are cleaned, and the README doesn't claim more type safety than CI enforces.
+**Gradual typing boundary:** The serving and training packages are mypy-clean under a strict configuration and CI *blocks* on them staying clean. Older analytics modules (45 remaining errors across 8 files, concentrated in `src/config.py`, `src/utils/` and `src/models/model_factory.py`, mostly ML-library interface friction) run as an advisory burn-down list: the boundary moves as modules are cleaned, and the README doesn't claim more type safety than CI enforces.
 
 **Drift detection trade-offs:** Statistical drift detection (mean/std/KS for numeric, PSI for categorical) rather than model-based approaches: faster and interpretable, but may miss subtle drifts that don't affect distributions. Thresholds are configurable since optimal values depend on business tolerance for false alarms vs missed drift.
 
@@ -111,7 +111,7 @@ Available at http://localhost:8000 (`GET /docs` for interactive Swagger UI):
 curl -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
   -d @test_request.json
-# {"churn_probability": 0.56, "churn_prediction": "Yes", "risk_level": "Medium", ...}
+# {"churn_probability": 0.51, "churn_prediction": "Yes", "risk_level": "Medium", ...}
 ```
 
 ---
@@ -146,21 +146,26 @@ end2end_churn/
 │   │   ├── settings.py           #   env-derived runtime config
 │   │   ├── service.py            #   model cache + prediction logic
 │   │   ├── schemas.py            #   Pydantic request/response models
-│   │   └── validation.py         #   schema alignment + Pandera checks
+│   │   ├── validation.py         #   schema alignment + Pandera checks
+│   │   ├── dependencies.py       #   model-cache injection for routes
+│   │   └── types.py              #   typed model-cache structure
 │   ├── training/                 # Training pipeline package
 │   │   ├── pipeline.py           #   orchestration (main)
+│   │   ├── tuning.py             #   grid search + cross-validation
+│   │   ├── trainer.py            #   scoring + feature importances
 │   │   ├── reporting.py          #   evaluation, thresholds, diagnostics
 │   │   ├── artifacts.py          #   model/metadata publication, ref stats
 │   │   └── mlflow_logging.py     #   MLflow model logging + registry
 │   ├── data/                     # Loading & preprocessing
 │   ├── models/                   # Pipelines & model factory
-│   ├── evaluation/               # Metrics & visualisations
+│   ├── evaluation/               # Metrics, threshold search, visualisations
 │   ├── utils/                    # Logging, I/O, Prometheus, drift
 │   └── config.py                 # Training/service configuration
 ├── serve.py                      # Thin shim: uvicorn serve:app
 ├── train.py                      # Thin shim: CLI → src.training.pipeline
+├── scripts/                      # Model comparison, registry admin, drift/security checks
 ├── tests/                        # 212 tests (unit/integration/e2e markers)
-├── config/ k8s/ grafana/         # Configs, K8s manifests, dashboards
+├── data/ config/ k8s/ grafana/   # Dataset, configs, K8s manifests, dashboards
 ├── docs/                         # OPERATIONS.md (ops guide), SLO.md
 └── Dockerfile, docker-compose.yml, Makefile
 ```
@@ -194,7 +199,7 @@ View results: [GitHub Actions](https://github.com/Medesen/portfolio/actions/work
 
 Threshold tuning deliberately trades precision and raw accuracy for recall: the right direction when a missed churner costs far more than a wasted retention offer. The model catches 275 of 374 churners in the held-out test set.
 
-**Top predictive features:** tenure (13.9%), TotalCharges (11.9%), Contract_Month-to-month (11.4%), MonthlyCharges (7.9%), OnlineSecurity_No (6.1%)
+**Top predictive features:** tenure (14.1%), TotalCharges (12.2%), MonthlyCharges (9.2%), Contract_Month-to-month (8.9%), OnlineSecurity_No (5.0%)
 
 **Serving latency (typical):** p50 < 50ms, p95 < 100ms, p99 < 150ms; SLO targets and error budgets in [docs/SLO.md](docs/SLO.md)
 
