@@ -105,7 +105,7 @@ def main() -> None:
               float(row["uplift_capture_%"]), 0)
 
     # --- Qini normalized coefficients (S vs X prose) ------------------------
-    m = re.search(r"normalized Qini ([\d.]+) vs ([\d.]+)", text)
+    m = re.search(r"normali[sz]ed Qini ([\d.]+) vs ([\d.]+)", text)
     check("S-learner normalized Qini", float(m.group(1)), float(qini["S-learner"]["qini_norm"]), 2)
     check("X-learner normalized Qini", float(m.group(2)), float(qini["X-learner"]["qini_norm"]), 2)
 
