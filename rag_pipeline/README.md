@@ -3,9 +3,9 @@
 A RAG (Retrieval-Augmented Generation) system built to compare chunking strategies for
 technical documentation Q&A. I implemented three chunking approaches (fixed, semantic,
 hierarchical) and evaluated them with standard information retrieval metrics across 35 test
-questions, then ablated every optional component to see whether it earned its keep. Two of
-them did not, and are now off by default. The system runs entirely locally using Docker,
-with no API keys required.
+questions, then ablated every optional component to see whether it earned its keep. None of
+them did, and all three are now off by default. The system runs entirely locally using
+Docker, with no API keys required.
 
 ## Summary
 

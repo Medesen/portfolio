@@ -167,20 +167,22 @@ portfolio/
 │   ├── README.md               # Complete documentation
 │   ├── ARCHITECTURE.md         # System design patterns
 │   ├── DESIGN.md               # Design decisions & trade-offs
-│   ├── CHANGELOG.md            # Development iterations (1-5)
-│   ├── src/                    # Source code (31 Python modules)
+│   ├── CHANGELOG.md            # Version history (0.0.1 → 1.6.0), with reasoning
+│   ├── docs/                   # EVALUATION.md (method + full results), OPERATIONS.md
+│   ├── src/                    # Source code (32 Python modules)
 │   │   ├── preprocessing/      # HTML → JSON pipeline
 │   │   ├── chunking/          # 3 chunking strategies
 │   │   ├── retrieval/         # Embeddings & vector search
 │   │   ├── generation/        # LLM integration
 │   │   ├── evaluation/        # Metrics & analysis
 │   │   └── utils/             # Config, logging
-│   ├── tests/                  # 124 unit tests
+│   ├── tests/                  # 161 unit tests
 │   ├── data/
 │   │   ├── corpus/            # Scikit-learn docs (446 HTML documents, tracked)
 │   │   └── evaluation/        # Test set (35 Q&A pairs, tracked)
 │   ├── config/
 │   │   └── config.yaml        # YAML configuration
+│   ├── scripts/                # check_readme.py, ablation runner, corpus pruning
 │   ├── Dockerfile              # Container definition
 │   ├── docker-compose.yml      # Multi-service orchestration
 │   ├── Makefile               # 20+ command shortcuts
@@ -252,11 +254,14 @@ portfolio/
 │   ├── src/reclab/             # Source code
 │   │   ├── data/              # Loading, sessionisation, iterative k-core
 │   │   ├── splitting/         # Temporal + leave-one-out protocols
-│   │   ├── models/            # Popularity, ItemKNN, EASE, ALS
+│   │   ├── features/          # Item content features, snapshotted as-of cutoff
+│   │   ├── models/            # Popularity, ItemKNN, EASE, ALS, TwoTower, SASRec
 │   │   ├── evaluation/        # Metrics, full-catalogue, sampled, beyond-accuracy
 │   │   ├── tuning/            # Nested temporal-validation grid search
-│   │   └── main.py            # CLI: eda / tune / evaluate / sampled / protocols / beyond / all
-│   ├── tests/                  # 79 tests incl. temporal-leakage + the sampled-metric reversal
+│   │   ├── ranking/           # Nested-window ranker data + LightGBM reranker
+│   │   ├── serving/           # HNSW ANN index + FastAPI endpoint
+│   │   └── main.py            # CLI: eda / tune / evaluate / … / ann-sweep / scaling / serve / all
+│   ├── tests/                  # 154 tests incl. temporal-leakage + the sampled-metric reversal
 │   ├── data/raw/               # Bundled dataset (~40 MB, CC BY-NC-SA 4.0) + provenance
 │   ├── Dockerfile              # Container definition
 │   ├── docker-compose.yml      # Single-service orchestration
@@ -279,14 +284,15 @@ Each project is self-contained with its own:
 `end2end_churn` runs a seven-job pipeline: blocking lint, format and type gates, unit,
 integration and end-to-end suites, a coverage floor on each, a Docker build with live API
 smoke tests, container vulnerability and secret scanning, and a load test with SLO
-validation. Every other project runs a single job: lint plus its full suite, with the
-recommender additionally verifying its published numbers against committed result tables.
+validation. Every other project runs a single job: lint, the full suite, and a measured
+coverage floor, with the recommender additionally verifying its published numbers against
+committed result tables.
 
 That difference is the point rather than an oversight. `end2end_churn` is the project whose
 *subject* is production delivery, so its pipeline is part of what it demonstrates. The others
 are analysis and evaluation projects, where the thing worth gating is that the code runs and
-the reported numbers are reproducible. Adding a coverage floor to a forecasting study would
-add a number without adding an argument.
+the reported numbers are reproducible. Their coverage floors are set a few points under the
+measured value, so they catch a suite quietly losing tests rather than argue for a target.
 
 ---
 
@@ -404,13 +410,14 @@ Based on the completed projects, I've demonstrated proficiency with:
 **ML/AI Frameworks:**
 - scikit-learn (Random Forest, Logistic Regression)
 - XGBoost (gradient boosting)
-- LightGBM (Tweedie & quantile objectives, native API)
+- LightGBM (Tweedie & quantile objectives, LambdaMART reranking, native API)
 - statsmodels (SARIMAX state-space models, PPML/GLM panel regression)
 - Sentence-transformers (embedding models)
 - ChromaDB (vector database)
 - Ollama (local LLM inference)
 - implicit (ALS), plus from-scratch EASE / ItemKNN (recommender systems)
-- PyTorch (underlying framework)
+- PyTorch (two-tower & SASRec recommenders from scratch, CPU-only)
+- hnswlib (approximate nearest-neighbour retrieval)
 
 **Python Ecosystem:**
 - FastAPI (REST API development)
@@ -467,7 +474,7 @@ I built these projects to demonstrate end-to-end capability - from problem defin
 
 ---
 
-**Last Updated:** July 2026  
+**Last Updated:** August 2026  
 **Current Projects:** 6 complete, more coming soon  
 **Licence:** MIT. See [LICENSE](LICENSE). Bundled datasets carry their own terms, noted in each project's data documentation.
 
