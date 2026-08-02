@@ -379,6 +379,15 @@ def test_zero_successes_reports_total_cost_instead_of_dividing(tasks: list[dict]
     assert report.mean_steps == 3
     assert "no successes; total cost $0.04" in render_report(report)
 
+    tiny = EpisodeRecord(
+        verdict=judge_episode(task, {}),
+        declared_depth=task["declared_depth"],
+        cost_usd=0.000578,
+    )
+    # The first smoke run cost $0.001157 and the renderer called it "$0.00";
+    # sub-cent spend must never be reported as zero (found 2026-08-02).
+    assert "no successes; total cost $0.0012" in render_report(aggregate([tiny, tiny], n_boot=50))
+
 
 def test_aggregate_refuses_silently_incomplete_inputs(tasks: list[dict]) -> None:
     with pytest.raises(ValueError, match="at least one episode"):

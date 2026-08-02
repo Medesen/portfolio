@@ -1,0 +1,17 @@
+# Composition only. Schema and defaults come from the Pydantic RunConfig
+# (registered in ConfigStore as base_run); the hydra block is the same four
+# behaviour overrides data.yaml carries, copied from config_driven_ml.
+defaults:
+  - base_run
+  - override hydra/job_logging: stdout
+  - _self_
+
+hydra:
+  run:
+    dir: .
+  sweep:
+    dir: outputs/multirun
+    subdir: ${hydra.job.num}
+  output_subdir: null
+  job:
+    chdir: false

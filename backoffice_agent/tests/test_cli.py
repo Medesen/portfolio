@@ -27,8 +27,18 @@ def no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("no_credentials")
-def test_doctor_succeeds_with_nothing_configured(capsys: pytest.CaptureFixture[str]) -> None:
-    """It must work before setup exists, or it cannot diagnose that state."""
+def test_doctor_succeeds_with_nothing_configured(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It must work before setup exists, or it cannot diagnose that state.
+
+    The missing path is created deliberately by pointing one constant at a
+    location that cannot exist. The first version asserted on the real
+    outputs/ directory being absent, which held right up until the first
+    smoke run created it (2026-08-02): a test must not depend on which
+    stages have run on this machine.
+    """
+    monkeypatch.setattr(config, "OUTPUTS_DIR", config.PROJECT_ROOT / "does-not-exist")
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "not built yet" in out

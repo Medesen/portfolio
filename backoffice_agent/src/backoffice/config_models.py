@@ -285,11 +285,49 @@ class TasksConfig(BaseModel):
     out_path: str = "data/tasks/tasks.jsonl"
 
 
+class RunConfig(BaseModel):
+    """Knobs for running a system over the task set (Stage 5 onwards).
+
+    This is the first command that can spend money, so its defaults are the
+    safety: `dry_run` is True, meaning `backoffice run` with no overrides
+    prints the episode count and a projected cost and contacts nothing.
+    Spending requires typing `dry_run=false`, which cannot happen by
+    accident. This is the cost dry-run the plan deferred from Stage 1 to
+    here, arriving with the first command it can guard.
+
+    `model_label` names one of the bake-off candidates. Its default is the
+    dev model (the cheapest candidate, PLAN.md 1.3), written as a literal
+    because config.py imports this module, so importing it back would be a
+    cycle; a test pins the two together, the same arrangement as the seed.
+
+    `limit` and `task_id` select a subset of the committed task set: `make
+    smoke` is limit=1. Both unset means all 150 episodes.
+    """
+
+    model_config = _STRICT
+
+    system: Literal["s0"] = "s0"
+    model_label: str = Field(default="DeepSeek-V4-Flash", min_length=1)
+    task_id: str | None = None
+    limit: int | None = Field(default=None, ge=1)
+    dry_run: bool = True
+    # The cap on generated output per model call, in tokens. Named without
+    # the word "token" because the credential guard refuses token-shaped
+    # field names on every Hydra-facing model, and a loud false positive
+    # costs a rename where a silent leak costs a key.
+    max_output: int = Field(default=1024, gt=0)
+    seed: int = Field(default=20260729, ge=0)
+    n_boot: int = Field(default=10_000, gt=0)
+    db_path: str = "data/backoffice.db"
+    tasks_path: str = "data/tasks/tasks.jsonl"
+    out_dir: str = "outputs/runs"
+
+
 # Models that Hydra composes, and which therefore end up in the config
 # snapshot written beside every run. Adding a model here without adding it to
 # this tuple is harmless; adding a credential-shaped field to anything in this
 # tuple is not, and a test refuses it.
-HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig, TasksConfig)
+HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig, TasksConfig, RunConfig)
 
 # Registration is what makes the Pydantic models available to Hydra
 # composition. It lives here beside the models rather than in config_layer,
@@ -298,3 +336,4 @@ HYDRA_FACING_MODELS: tuple[type[BaseModel], ...] = (ModelSpec, WorldConfig, Task
 # the schemas it registers.
 register_config("base_world", WorldConfig)
 register_config("base_tasks", TasksConfig)
+register_config("base_run", RunConfig)

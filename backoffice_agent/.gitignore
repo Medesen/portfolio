@@ -23,10 +23,13 @@ dist/
 .coverage
 htmlcov/
 
-# Evaluation artifacts. Default to not committed, then allow specific files
+# Evaluation artifacts. Default to not committed, then allow specific runs
 # back in as they become canonical, which is the recsys_two_stage pattern.
-# The allow-list starts empty because no outputs exist yet; it grows from
-# Stage 5. Forgetting to add one here is caught at Stage 13, because
-# check_readme.py verifies every published number against a committed file
-# and fails when the file is absent.
+# Forgetting to add one here is caught at Stage 13, because check_readme.py
+# verifies every published number against a committed file and fails when
+# the file is absent. Smoke runs and abandoned runs stay ignored.
 outputs/*
+!outputs/runs/
+outputs/runs/*
+# The Stage 5 floor: S0 on the dev model, 12.0% [7.3%, 17.3%], 2026-08-02.
+!outputs/runs/s0-DeepSeek-V4-Flash-20260802-150637/

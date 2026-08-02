@@ -1,0 +1,70 @@
+"""The run command: one system over the task set, through the Hydra boundary.
+
+Dry by default. `backoffice run` composes, validates, prints the episode
+count and a projected cost, and contacts nothing; spending requires
+`dry_run=false`, typed deliberately. This is the cost dry-run the plan
+deferred from Stage 1 to the first command able to spend.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+
+import yaml
+
+from backoffice import config
+from backoffice.config_layer import config_command
+from backoffice.config_models import ModelSpec, RunConfig
+from backoffice.llm import build_client
+from backoffice.scoring import render_report
+from backoffice.systems.runner import (
+    CLIENT_TIMEOUT_S,
+    estimate_run,
+    resolve_path,
+    run_tasks,
+)
+
+
+def resolve_model(label: str) -> ModelSpec:
+    """The ModelSpec behind a label: any bake-off candidate, plus the
+    workhorse once the bake-off has chosen one."""
+    candidates = {spec.label: spec for spec in config.BAKEOFF_CANDIDATES}
+    if config.WORKHORSE is not None:
+        candidates.setdefault(config.WORKHORSE.label, config.WORKHORSE)
+    spec = candidates.get(label)
+    if spec is None:
+        known = ", ".join(sorted(candidates))
+        raise SystemExit(f"no model labelled {label!r}. The models are: {known}.")
+    return spec
+
+
+@config_command(RunConfig, config_path="configs", config_name="run")
+def main(cfg: RunConfig) -> None:
+    spec = resolve_model(cfg.model_label)
+    projection = estimate_run(cfg, spec)
+    print(f"system            {cfg.system}")
+    print(f"model             {spec.label} (deployment {spec.model_id})")
+    print("projection, arithmetic not measurement:")
+    for key, value in projection.items():
+        print(f"  {key:<24}{value}")
+    if cfg.dry_run:
+        print("\ndry run: nothing was called, nothing was spent. Add dry_run=false to run.")
+        return
+
+    # The OpenAI SDK's transport logs one INFO line per HTTP request, which
+    # across a 150-episode sweep is 150 lines of noise between the progress
+    # lines. Warnings and errors still surface.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    settings = config.load_settings()
+    client = build_client(spec, settings, timeout_s=CLIENT_TIMEOUT_S)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    run_dir = resolve_path(cfg.out_dir) / f"{cfg.system}-{spec.label}-{stamp}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.config.yaml").write_text(yaml.safe_dump(cfg.model_dump(), sort_keys=True))
+
+    print(f"\nrunning {projection['episodes']} episode(s), artifacts in {run_dir}")
+    report = run_tasks(cfg, spec, client, run_dir)
+    print("\n" + render_report(report))
+    print(f"\nartifacts         {run_dir}")

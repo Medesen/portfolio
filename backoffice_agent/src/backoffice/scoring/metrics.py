@@ -182,6 +182,18 @@ def _percent(rate: Rate) -> str:
     )
 
 
+def _money(value: float) -> str:
+    """Dollars with enough precision that real spend never renders as zero.
+
+    Two fixed decimals called the first smoke run's $0.001157 "total cost
+    $0.00", which is exactly the misreport the L9 rule exists to prevent.
+    Four decimals, trailing zeros trimmed, never fewer than two.
+    """
+    text = f"{value:.4f}".rstrip("0")
+    integer, _, decimals = text.partition(".")
+    return f"${integer}.{decimals.ljust(2, '0')}"
+
+
 def render_report(report: ScoreReport) -> str:
     """The report as plain text, one metric per line, N stated throughout."""
     lines = [f"episodes: {report.n_episodes}"]
@@ -212,14 +224,14 @@ def render_report(report: ScoreReport) -> str:
     if report.task_success.count == 0:
         # Review finding L9: never perform the division at zero successes.
         lines.append(
-            f"cost per successful task: no successes; total cost ${report.total_cost_usd:.2f}"
+            f"cost per successful task: no successes; total cost {_money(report.total_cost_usd)}"
         )
     elif report.cost_per_success_usd is None:
         lines.append("cost per successful task: not measured")
     else:
         lines.append(
-            f"cost per successful task: ${report.cost_per_success_usd:.4f}"
-            f" (total ${report.total_cost_usd:.2f})"
+            f"cost per successful task: {_money(report.cost_per_success_usd)}"
+            f" (total {_money(report.total_cost_usd)})"
         )
     lines.append(
         f"platform rejections: {report.platform_rejections};"

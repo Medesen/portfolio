@@ -23,6 +23,7 @@ from backoffice.llm import build_client
 HYDRA_COMMANDS: dict[str, tuple[str, str]] = {
     "data": ("backoffice.world_cmd", "Build the seeded world database (Stage 1)"),
     "tasks": ("backoffice.tasks_cmd", "Generate the task set with expected end states (Stage 3)"),
+    "run": ("backoffice.run_cmd", "Run a system over the task set (Stage 5; dry run by default)"),
 }
 
 
