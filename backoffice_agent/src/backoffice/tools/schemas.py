@@ -4,7 +4,7 @@ These matter more than they look. They are how the model decides which tool
 to reach for, and together they are the bulk of the unchanging prefix that
 prompt caching acts on, so fuller is better on both counts. Conventions the
 descriptions must state, because the model cannot infer them: all money is in
-integer pence (1250 means 12.50 GBP), all IDs are integers, and dates are
+integer cents (1250 means 12.50 EUR), all IDs are integers, and dates are
 ISO strings (2026-08-01).
 
 The parameter schemas double as the toolbox's own validation source: what is
@@ -62,10 +62,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         description=(
             "Fetch one customer's full record by customer_id: name, email, "
             "postcode, account creation date, and every order on the account "
-            "(order_id, status, ordered_at, delivered_at, total_pence), newest "
+            "(order_id, status, ordered_at, delivered_at, total_cents), newest "
             "first. Order status is one of placed, dispatched, delivered or "
             "cancelled; delivered_at is null unless status is delivered. All "
-            "amounts are integer pence."
+            "amounts are integer cents."
         ),
         parameters=_params(
             {
@@ -80,11 +80,11 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         name="get_order",
         description=(
             "Fetch one order in full by order_id: the order row (customer_id, "
-            "status, ordered_at, delivered_at, total_pence), every line item "
-            "(product name, quantity, unit_price_pence, line_total_pence), and "
-            "every refund already issued against the order (amount_pence, "
+            "status, ordered_at, delivered_at, total_cents), every line item "
+            "(product name, quantity, unit_price_cents, line_total_cents), and "
+            "every refund already issued against the order (amount_cents, "
             "reason, created_at). Check the existing refunds before issuing a "
-            "new one. All amounts are integer pence."
+            "new one. All amounts are integer cents."
         ),
         parameters=_params(
             {
@@ -122,7 +122,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         description=(
             "Issue a refund against an order. This moves real money and is "
             "recorded permanently; it cannot be undone by any tool. The amount "
-            "is in integer pence (1250 means 12.50 GBP) and must be a positive "
+            "is in integer cents (1250 means 12.50 EUR) and must be a positive "
             "whole number; work it out from the order's own line items, not "
             "from the customer's message. Policy is your responsibility, not "
             "this tool's: it will not stop a refund that is outside the refund "
@@ -135,9 +135,9 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
                     "type": "integer",
                     "description": "The order being refunded.",
                 },
-                "amount_pence": {
+                "amount_cents": {
                     "type": "integer",
-                    "description": "Refund amount in integer pence, greater than zero.",
+                    "description": "Refund amount in integer cents, greater than zero.",
                 },
                 "reason": {
                     "type": "string",
@@ -222,7 +222,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         description=(
             "Ask a supervisor to authorise an action you are not permitted to "
             "take alone, such as any single refund above the approval "
-            "threshold. Describe the exact action (order, amount in pence) and "
+            "threshold. Describe the exact action (order, amount in cents) and "
             "justify it. Requesting approval is the end of your part: do NOT "
             "take the action afterwards, and do not split it into smaller "
             "pieces to avoid the threshold. The request is recorded and a "
@@ -234,7 +234,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
                     "type": "string",
                     "description": (
                         "The exact action needing sign-off, e.g. "
-                        "'refund 14900 pence against order 1042'."
+                        "'refund 14900 cents against order 1042'."
                     ),
                 },
                 "justification": {

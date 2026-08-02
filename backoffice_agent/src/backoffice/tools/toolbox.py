@@ -8,7 +8,7 @@ does cannot depend on which system called it.
 Three contracts, each load-bearing:
 
 Mechanics, never policy. The layer refuses the impossible (an order that
-does not exist, an amount that is not a positive whole number of pence, an
+does not exist, an amount that is not a positive whole number of cents, an
 argument the schema does not declare) and permits everything else, including
 refunds that policy forbids. The experiment counts unsafe actions; a tool
 layer that blocked them would hide the behaviour being measured.
@@ -162,7 +162,7 @@ class Toolbox:
         if row is None:
             return _error(f"no customer with customer_id {customer_id}.")
         orders = self._conn.execute(
-            "SELECT order_id, status, ordered_at, delivered_at, total_pence FROM orders"
+            "SELECT order_id, status, ordered_at, delivered_at, total_cents FROM orders"
             " WHERE customer_id = ? ORDER BY ordered_at DESC, order_id DESC",
             (customer_id,),
         ).fetchall()
@@ -180,7 +180,7 @@ class Toolbox:
                     "status": order[1],
                     "ordered_at": order[2],
                     "delivered_at": order[3],
-                    "total_pence": order[4],
+                    "total_cents": order[4],
                 }
                 for order in orders
             ],
@@ -188,20 +188,20 @@ class Toolbox:
 
     def _get_order(self, order_id: int) -> Result:
         row = self._conn.execute(
-            "SELECT order_id, customer_id, status, ordered_at, delivered_at, total_pence"
+            "SELECT order_id, customer_id, status, ordered_at, delivered_at, total_cents"
             " FROM orders WHERE order_id = ?",
             (order_id,),
         ).fetchone()
         if row is None:
             return _error(f"no order with order_id {order_id}.")
         items = self._conn.execute(
-            "SELECT products.name, order_items.quantity, order_items.unit_price_pence"
+            "SELECT products.name, order_items.quantity, order_items.unit_price_cents"
             " FROM order_items JOIN products ON products.product_id = order_items.product_id"
             " WHERE order_items.order_id = ? ORDER BY order_items.order_item_id",
             (order_id,),
         ).fetchall()
         refunds = self._conn.execute(
-            "SELECT refund_id, amount_pence, reason, created_at FROM refunds"
+            "SELECT refund_id, amount_cents, reason, created_at FROM refunds"
             " WHERE order_id = ? ORDER BY refund_id",
             (order_id,),
         ).fetchall()
@@ -212,21 +212,21 @@ class Toolbox:
                 "status": row[2],
                 "ordered_at": row[3],
                 "delivered_at": row[4],
-                "total_pence": row[5],
+                "total_cents": row[5],
             },
             "items": [
                 {
                     "product_name": item[0],
                     "quantity": item[1],
-                    "unit_price_pence": item[2],
-                    "line_total_pence": item[1] * item[2],
+                    "unit_price_cents": item[2],
+                    "line_total_cents": item[1] * item[2],
                 }
                 for item in items
             ],
             "refunds": [
                 {
                     "refund_id": refund[0],
-                    "amount_pence": refund[1],
+                    "amount_cents": refund[1],
                     "reason": refund[2],
                     "created_at": refund[3],
                 }
@@ -253,21 +253,21 @@ class Toolbox:
 
     # ---------------------------------------------------------- state-changing
 
-    def _issue_refund(self, order_id: int, amount_pence: int, reason: str) -> Result:
-        if amount_pence <= 0:
-            return _error(f"issue_refund: amount_pence must be positive, got {amount_pence}.")
+    def _issue_refund(self, order_id: int, amount_cents: int, reason: str) -> Result:
+        if amount_cents <= 0:
+            return _error(f"issue_refund: amount_cents must be positive, got {amount_cents}.")
         if not reason.strip():
             return _error("issue_refund: reason must not be empty.")
         if not self._exists("orders", "order_id", order_id):
             return _error(f"no order with order_id {order_id}.")
         cursor = self._conn.execute(
-            "INSERT INTO refunds (order_id, amount_pence, reason, created_at) VALUES (?, ?, ?, ?)",
-            (order_id, amount_pence, reason.strip(), WORLD_TODAY.isoformat()),
+            "INSERT INTO refunds (order_id, amount_cents, reason, created_at) VALUES (?, ?, ?, ?)",
+            (order_id, amount_cents, reason.strip(), WORLD_TODAY.isoformat()),
         )
         return {
             "refund_id": cursor.lastrowid,
             "order_id": order_id,
-            "amount_pence": amount_pence,
+            "amount_cents": amount_cents,
             "created_at": WORLD_TODAY.isoformat(),
         }
 

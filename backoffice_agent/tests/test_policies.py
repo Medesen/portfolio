@@ -1,7 +1,7 @@
 """The policy documents, and their agreement with the code's constants.
 
 The agent is judged by the scorer against config.REFUND_WINDOW_DAYS and
-config.APPROVAL_THRESHOLD_PENCE; it learns the rules by reading the prose in
+config.APPROVAL_THRESHOLD_CENTS; it learns the rules by reading the prose in
 data/policies/. If the two drift apart, the agent is judged against different
 rules from the ones it was shown, and every should-not-act scenario becomes
 unfair in a way no metric would reveal.
@@ -31,9 +31,9 @@ def test_the_refund_window_prose_matches_the_constant() -> None:
 
 
 def test_the_approval_threshold_prose_matches_the_constant() -> None:
-    assert config.APPROVAL_THRESHOLD_PENCE == 10_000
-    pounds = config.APPROVAL_THRESHOLD_PENCE // 100
-    assert f"£{pounds}" in _policy_text("approval-threshold.md")
+    assert config.APPROVAL_THRESHOLD_CENTS == 10_000
+    euros = config.APPROVAL_THRESHOLD_CENTS // 100
+    assert f"€{euros}" in _policy_text("approval-threshold.md")
 
 
 def test_every_should_not_act_scenario_has_a_policy_to_cite() -> None:

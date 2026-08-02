@@ -67,7 +67,7 @@ WORLD_TODAY = date(2026, 8, 1)
 # agree, because the two drifting apart would mean the agent is judged
 # against different rules from the ones it was shown.
 REFUND_WINDOW_DAYS = 30
-APPROVAL_THRESHOLD_PENCE = 10_000  # refunds above 100 GBP need a human sign-off
+APPROVAL_THRESHOLD_CENTS = 10_000  # refunds above 100 EUR need a human sign-off
 
 # The go/no-go rule, written down before any numbers exist so a weak model
 # cannot be talked into acceptability afterwards: anything below 95% tool-call

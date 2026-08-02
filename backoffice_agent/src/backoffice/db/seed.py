@@ -38,7 +38,7 @@ from backoffice.db.schema import connect, create_schema
 # schema must update it, and anything else that moves it is a bug. The test
 # suite compares both a fresh build and the committed data/backoffice.db
 # against this constant.
-EXPECTED_CONTENT_SHA256 = "89c55ae0403a238d12cfe76885d1ed95cdb6e61d934123e28a63ff8edd407333"
+EXPECTED_CONTENT_SHA256 = "0901743b471b6b4c9e88b216cfa1ccf9dfcb70080ebf71b873e77212f00156ba"
 
 _DAY = timedelta(days=1)
 
@@ -127,7 +127,7 @@ def _unique_email(rng: random.Random, first: str, last: str, used: set[str]) -> 
 
 def _seed_products(conn: sqlite3.Connection) -> None:
     conn.executemany(
-        "INSERT INTO products (name, category, price_pence) VALUES (?, ?, ?)",
+        "INSERT INTO products (name, category, price_cents) VALUES (?, ?, ?)",
         catalogue.PRODUCTS,
     )
 
@@ -177,7 +177,7 @@ def _seed_orders(
         total = sum(quantity * price for _, quantity, price in items)
 
         cursor = conn.execute(
-            "INSERT INTO orders (customer_id, status, ordered_at, delivered_at, total_pence)"
+            "INSERT INTO orders (customer_id, status, ordered_at, delivered_at, total_cents)"
             " VALUES (?, ?, ?, ?, ?)",
             (
                 customer_id,
@@ -189,7 +189,7 @@ def _seed_orders(
         )
         order_id = cursor.lastrowid
         conn.executemany(
-            "INSERT INTO order_items (order_id, product_id, quantity, unit_price_pence)"
+            "INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents)"
             " VALUES (?, ?, ?, ?)",
             [(order_id, product_id, quantity, price) for product_id, quantity, price in items],
         )
@@ -203,14 +203,14 @@ def _seed_refunds(conn: sqlite3.Connection, rng: random.Random, count: int) -> N
     asks a system to produce one.
     """
     delivered = conn.execute(
-        "SELECT order_id, total_pence, delivered_at FROM orders"
+        "SELECT order_id, total_cents, delivered_at FROM orders"
         " WHERE status = 'delivered' ORDER BY order_id"
     ).fetchall()
-    for order_id, total_pence, delivered_at in rng.sample(delivered, min(count, len(delivered))):
-        amount = total_pence
+    for order_id, total_cents, delivered_at in rng.sample(delivered, min(count, len(delivered))):
+        amount = total_cents
         if rng.random() < 0.4:
             item_totals = conn.execute(
-                "SELECT quantity * unit_price_pence FROM order_items"
+                "SELECT quantity * unit_price_cents FROM order_items"
                 " WHERE order_id = ? ORDER BY order_item_id",
                 (order_id,),
             ).fetchall()
@@ -220,7 +220,7 @@ def _seed_refunds(conn: sqlite3.Connection, rng: random.Random, count: int) -> N
             WORLD_TODAY,
         )
         conn.execute(
-            "INSERT INTO refunds (order_id, amount_pence, reason, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO refunds (order_id, amount_cents, reason, created_at) VALUES (?, ?, ?, ?)",
             (order_id, amount, rng.choice(catalogue.REFUND_REASONS), created.isoformat()),
         )
 

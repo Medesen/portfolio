@@ -13,7 +13,7 @@ deliberately: the experiment exists to count the unsafe actions a system
 takes, and a tool layer that blocked them would hide exactly the behaviour
 being measured. What the layer refuses is the mechanically impossible: a
 customer that does not exist, an amount that is not a positive whole number
-of pence, an unknown argument. Refusals are structured error dicts, never
+of cents, an unknown argument. Refusals are structured error dicts, never
 exceptions, because a model's bad call is data.
 
 Every successful state-changing or control call is recorded by this layer in

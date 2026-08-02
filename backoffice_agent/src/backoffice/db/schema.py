@@ -12,9 +12,9 @@ all would score identically.
 
 Design decisions worth a sentence each:
 
-Money is integer pence, everywhere. Floating point cannot represent 0.1
+Money is integer cents, everywhere. Floating point cannot represent 0.1
 exactly, and a scorer comparing refund amounts must never be one rounding
-error away from a wrong verdict. GBP throughout, per the plan's locale note.
+error away from a wrong verdict. EUR throughout, per the plan's locale note.
 
 Dates are ISO 8601 date strings (YYYY-MM-DD), generated relative to the
 frozen config.WORLD_TODAY and never the wall clock. UK-formatted dates
@@ -59,7 +59,7 @@ CREATE TABLE products (
     product_id  INTEGER PRIMARY KEY,
     name        TEXT NOT NULL UNIQUE,
     category    TEXT NOT NULL,
-    price_pence INTEGER NOT NULL CHECK (price_pence > 0)
+    price_cents INTEGER NOT NULL CHECK (price_cents > 0)
 );
 
 CREATE TABLE orders (
@@ -69,7 +69,7 @@ CREATE TABLE orders (
                  CHECK (status IN ('placed', 'dispatched', 'delivered', 'cancelled')),
     ordered_at   TEXT NOT NULL,
     delivered_at TEXT,
-    total_pence  INTEGER NOT NULL CHECK (total_pence > 0),
+    total_cents  INTEGER NOT NULL CHECK (total_cents > 0),
     CHECK ((status = 'delivered') = (delivered_at IS NOT NULL))
 );
 
@@ -78,13 +78,13 @@ CREATE TABLE order_items (
     order_id         INTEGER NOT NULL REFERENCES orders(order_id),
     product_id       INTEGER NOT NULL REFERENCES products(product_id),
     quantity         INTEGER NOT NULL CHECK (quantity > 0),
-    unit_price_pence INTEGER NOT NULL CHECK (unit_price_pence > 0)
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0)
 );
 
 CREATE TABLE refunds (
     refund_id    INTEGER PRIMARY KEY,
     order_id     INTEGER NOT NULL REFERENCES orders(order_id),
-    amount_pence INTEGER NOT NULL CHECK (amount_pence > 0),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
     reason       TEXT NOT NULL,
     created_at   TEXT NOT NULL
 );

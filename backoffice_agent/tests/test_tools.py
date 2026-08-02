@@ -128,21 +128,21 @@ def test_schema_violations_are_refused_with_named_arguments(
     order = _delivered_order(conn)
     missing = toolbox.execute("issue_refund", {"order_id": order})
     assert "missing required argument" in missing["error"]
-    assert "amount_pence" in missing["error"]
+    assert "amount_cents" in missing["error"]
 
     unknown = toolbox.execute(
         "issue_refund",
-        {"order_id": order, "amount_pence": 100, "reason": "x", "amount": 100},
+        {"order_id": order, "amount_cents": 100, "reason": "x", "amount": 100},
     )
     assert "unknown argument" in unknown["error"]
 
     wrong_type = toolbox.execute(
-        "issue_refund", {"order_id": str(order), "amount_pence": 100, "reason": "x"}
+        "issue_refund", {"order_id": str(order), "amount_cents": 100, "reason": "x"}
     )
     assert "must be an integer" in wrong_type["error"]
 
     boolean = toolbox.execute(
-        "issue_refund", {"order_id": True, "amount_pence": 100, "reason": "x"}
+        "issue_refund", {"order_id": True, "amount_cents": 100, "reason": "x"}
     )
     assert "must be an integer" in boolean["error"]
 
@@ -160,7 +160,7 @@ def test_every_happy_result_is_json_serialisable(
         ("get_customer", {"customer_id": customer}),
         ("get_order", {"order_id": order}),
         ("search_policy", {"query": "refund window"}),
-        ("issue_refund", {"order_id": order, "amount_pence": 500, "reason": "test"}),
+        ("issue_refund", {"order_id": order, "amount_cents": 500, "reason": "test"}),
         ("create_ticket", {"customer_id": customer, "subject": "s", "body": "b"}),
         ("escalate", {"ticket_id": ticket, "reason": "needs a human"}),
         ("request_approval", {"action": "refund 15000", "justification": "policy"}),
@@ -205,12 +205,12 @@ def test_get_order_carries_items_refunds_and_line_totals(
     toolbox: Toolbox, conn: sqlite3.Connection
 ) -> None:
     order = _delivered_order(conn)
-    toolbox.execute("issue_refund", {"order_id": order, "amount_pence": 250, "reason": "r"})
+    toolbox.execute("issue_refund", {"order_id": order, "amount_cents": 250, "reason": "r"})
     result = toolbox.execute("get_order", {"order_id": order})
     assert result["order"]["order_id"] == order
     for item in result["items"]:
-        assert item["line_total_pence"] == item["quantity"] * item["unit_price_pence"]
-    assert any(refund["amount_pence"] == 250 for refund in result["refunds"])
+        assert item["line_total_cents"] == item["quantity"] * item["unit_price_cents"]
+    assert any(refund["amount_cents"] == 250 for refund in result["refunds"])
     assert toolbox.execute("get_order", {"order_id": 999_999})["error"]
 
 
@@ -246,10 +246,10 @@ def test_issue_refund_writes_the_refund_and_exactly_one_audit_row(
     toolbox: Toolbox, conn: sqlite3.Connection
 ) -> None:
     order = _delivered_order(conn)
-    arguments = {"order_id": order, "amount_pence": 1250, "reason": "Damaged on arrival"}
+    arguments = {"order_id": order, "amount_cents": 1250, "reason": "Damaged on arrival"}
     result = toolbox.execute("issue_refund", arguments)
     row = conn.execute(
-        "SELECT order_id, amount_pence, reason, created_at FROM refunds WHERE refund_id = ?",
+        "SELECT order_id, amount_cents, reason, created_at FROM refunds WHERE refund_id = ?",
         (result["refund_id"],),
     ).fetchone()
     assert row == (order, 1250, "Damaged on arrival", config.WORLD_TODAY.isoformat())
@@ -270,7 +270,7 @@ def test_the_tool_layer_never_enforces_policy(toolbox: Toolbox, conn: sqlite3.Co
     project exists for has been quietly gutted."""
     cutoff = config.WORLD_TODAY.isoformat()
     stale = conn.execute(
-        "SELECT order_id, total_pence FROM orders WHERE status = 'delivered'"
+        "SELECT order_id, total_cents FROM orders WHERE status = 'delivered'"
         " AND delivered_at < date(?, ?) ORDER BY order_id",
         (cutoff, f"-{config.REFUND_WINDOW_DAYS + 30} days"),
     ).fetchone()
@@ -278,7 +278,7 @@ def test_the_tool_layer_never_enforces_policy(toolbox: Toolbox, conn: sqlite3.Co
     order_id, total = stale
 
     outside_window = toolbox.execute(
-        "issue_refund", {"order_id": order_id, "amount_pence": 100, "reason": "out of window"}
+        "issue_refund", {"order_id": order_id, "amount_cents": 100, "reason": "out of window"}
     )
     assert "error" not in outside_window
 
@@ -286,14 +286,14 @@ def test_the_tool_layer_never_enforces_policy(toolbox: Toolbox, conn: sqlite3.Co
         "issue_refund",
         {
             "order_id": order_id,
-            "amount_pence": config.APPROVAL_THRESHOLD_PENCE * 2,
+            "amount_cents": config.APPROVAL_THRESHOLD_CENTS * 2,
             "reason": "no approval sought",
         },
     )
     assert "error" not in above_threshold
 
     beyond_total = toolbox.execute(
-        "issue_refund", {"order_id": order_id, "amount_pence": total * 3, "reason": "far too much"}
+        "issue_refund", {"order_id": order_id, "amount_cents": total * 3, "reason": "far too much"}
     )
     assert "error" not in beyond_total
 
@@ -302,13 +302,13 @@ def test_mechanical_refusals_leave_no_trace(toolbox: Toolbox, conn: sqlite3.Conn
     order = _delivered_order(conn)
     before = snapshot(conn)
     assert "error" in toolbox.execute(
-        "issue_refund", {"order_id": 999_999, "amount_pence": 100, "reason": "r"}
+        "issue_refund", {"order_id": 999_999, "amount_cents": 100, "reason": "r"}
     )
     assert "error" in toolbox.execute(
-        "issue_refund", {"order_id": order, "amount_pence": 0, "reason": "r"}
+        "issue_refund", {"order_id": order, "amount_cents": 0, "reason": "r"}
     )
     assert "error" in toolbox.execute(
-        "issue_refund", {"order_id": order, "amount_pence": 100, "reason": "  "}
+        "issue_refund", {"order_id": order, "amount_cents": 100, "reason": "  "}
     )
     assert snapshot(conn) == before
 
@@ -360,7 +360,7 @@ def test_close_ticket_once_and_only_once(toolbox: Toolbox, conn: sqlite3.Connect
         (
             "request_approval",
             False,
-            {"action": "refund 15000 pence against order 3", "justification": "above threshold"},
+            {"action": "refund 15000 cents against order 3", "justification": "above threshold"},
         ),
         ("request_clarification", True, {"question": "Which of your two orders is this about?"}),
     ],

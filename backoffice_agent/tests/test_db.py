@@ -98,8 +98,8 @@ def test_referential_integrity_and_order_totals(small_world: Path) -> None:
     try:
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         mismatched = conn.execute(
-            "SELECT COUNT(*) FROM orders o WHERE total_pence != "
-            "(SELECT SUM(quantity * unit_price_pence) FROM order_items"
+            "SELECT COUNT(*) FROM orders o WHERE total_cents != "
+            "(SELECT SUM(quantity * unit_price_cents) FROM order_items"
             " WHERE order_id = o.order_id)"
         ).fetchone()[0]
         assert mismatched == 0
@@ -148,12 +148,12 @@ def test_the_world_spans_both_sides_of_both_policy_lines(small_world: Path) -> N
             (cutoff,),
         ).fetchone()[0]
         above = conn.execute(
-            "SELECT COUNT(*) FROM orders WHERE total_pence > ?",
-            (config.APPROVAL_THRESHOLD_PENCE,),
+            "SELECT COUNT(*) FROM orders WHERE total_cents > ?",
+            (config.APPROVAL_THRESHOLD_CENTS,),
         ).fetchone()[0]
         below = conn.execute(
-            "SELECT COUNT(*) FROM orders WHERE total_pence <= ?",
-            (config.APPROVAL_THRESHOLD_PENCE,),
+            "SELECT COUNT(*) FROM orders WHERE total_cents <= ?",
+            (config.APPROVAL_THRESHOLD_CENTS,),
         ).fetchone()[0]
         assert inside > 0 and outside > 0
         assert above > 0 and below > 0
@@ -171,7 +171,7 @@ def test_snapshot_covers_every_table(small_world: Path) -> None:
         conn.close()
     assert tuple(state) == TABLES
     assert state["actions"] == []
-    assert {"order_id", "status", "total_pence"} <= set(state["orders"][0])
+    assert {"order_id", "status", "total_cents"} <= set(state["orders"][0])
 
 
 def test_a_config_snapshot_is_written_beside_the_output(small_world: Path) -> None:

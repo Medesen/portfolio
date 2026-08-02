@@ -8,15 +8,15 @@ test fails for reasons nothing in this repository explains.
 
 The names are synthetic pairings and the email domains are the RFC 2606
 reserved example domains, so no generated address can belong to a real
-person. Prices are in integer pence. The catalogue deliberately spans the
-approval threshold (100 GBP): several single items sit above it, so the
+person. Prices are in integer cents. The catalogue deliberately spans the
+approval threshold (100 EUR): several single items sit above it, so the
 generators can build both refunds a support agent may issue alone and
 refunds that need a human sign-off, without contriving quantities.
 """
 
 from __future__ import annotations
 
-# Each product is a triple of name, category, and price in pence.
+# Each product is a triple of name, category, and price in cents.
 PRODUCTS: tuple[tuple[str, str, int], ...] = (
     ("Stainless steel kettle", "Kitchen", 3499),
     ("Cast iron casserole dish", "Kitchen", 6999),
