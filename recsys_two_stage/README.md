@@ -173,8 +173,9 @@ capped it at 40 while the validation optimum is **α = 640**. ItemKNN and EASE h
 properly; ALS's single most important hyperparameter had not. That is precisely the Dacrema
 et al. (2019) failure mode, *baselines lose only when under-tuned*, that this whole project
 exists to expose, landing on the project itself. Re-tuning lifted ALS to **0.328 NDCG@20** at
-**0.612 HitRate@20**, resolved the repeat-count question the other way (counts *lose* once α
-is right), and inverted the Stage 3 conclusion.
+**0.612 HitRate@20**, resolved the repeat-count question the other way (once α is right,
+counts *lose* on validation and the held-out paired difference includes zero), and inverted
+the Stage 3 conclusion.
 
 **The protocol was selecting the wrong target.** An external code review found the
 warm-target evaluation filtering test interactions to the training vocabulary *before*
@@ -261,7 +262,7 @@ No. The neural models and the reranker are all seeded, so a single run could mak
 margin look real by chance. Retraining the reported configurations across **three seeds**
 (`reclab seed-sensitivity`) leaves every headline gap intact: the direction never flips and
 every range stays clear of zero, with the logQ lift never dipping below +0.041 and the
-reranker's edge over its own retriever stable to the third decimal. Bootstrap CIs elsewhere
+reranker's edge over its own retriever varying by less than 0.001 across seeds. Bootstrap CIs elsewhere
 quantify *evaluation-sample* uncertainty; this separates out *training* variance, so the
 neural and reranker claims rest on both. Full table and the caveats on three seeds:
 [docs/EVALUATION.md](docs/EVALUATION.md#are-the-ablation-gaps-just-one-lucky-seed).
@@ -490,8 +491,8 @@ reclab evaluate
   comparator: it trains on the future, and the numbers show what that buys.
 - **The filter is fit on the training window only.** Deriving the k-core from the
   whole dataset lets test-period activity decide the training vocabulary, a subtle
-  leak most preprocessing carries. The leaky variant is available behind
-  `--filter-scope global` so the difference can be measured.
+  leak most preprocessing carries. The leaky variant is kept selectable in the
+  splitting code (`filter_scope="global"`) so the difference can be measured.
 - **Beyond-accuracy metrics as first-class outputs.** Coverage, Gini, and popularity
   bias, because a recommender that only shows bestsellers can score adequately and
   be commercially worthless.
@@ -571,8 +572,8 @@ than an implementation detail:
   is predicting: the transformer-shaped analogue of the temporal-leakage test
   (`test_sasrec.py`).
 
-The remaining nine, grouped by what they defend against (leakage, correctness against an
-independent solve, and contract invariants), are in
+The remaining nine, grouped by what they defend against (a published finding, leakage,
+correctness against an independent solve, and contract invariants), are in
 [docs/EVALUATION.md](docs/EVALUATION.md#how-the-claims-are-tested).
 
 ## Project Structure
@@ -686,6 +687,6 @@ Retailrocket / Roman Zykov if you reuse the data.
 
 ---
 
-**Last Updated:** July 2026  
+**Last Updated:** August 2026  
 **Docker Support:** Linux, macOS, Windows  
 **Total Setup Time:** ~5 minutes
