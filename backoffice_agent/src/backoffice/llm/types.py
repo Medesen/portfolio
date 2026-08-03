@@ -154,6 +154,14 @@ class ChatResponse:
     # the condition every candidate is pinned to; the bake-off logs its
     # presence as evidence the pin holds.
     reasoning_text: str = ""
+    # How the call got through. `attempts` counts tries (one plus any
+    # retries) and `retry_wait_s` is the time spent deliberately sleeping
+    # between them, so `latency_s` (which includes both) can be decomposed
+    # into the platform answering and us waiting out a throttle. Before
+    # Stage 7 the SDK absorbed retries invisibly and every published
+    # latency carried that unstated; these two fields close that.
+    attempts: int = 1
+    retry_wait_s: float = 0.0
 
     @property
     def has_tool_calls(self) -> bool:

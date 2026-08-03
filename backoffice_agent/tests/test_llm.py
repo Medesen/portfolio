@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from openai import APIConnectionError
 
 from backoffice.config_models import ModelSpec, Settings
 from backoffice.llm import (
@@ -393,13 +395,27 @@ def test_ollama_client_points_at_the_local_host() -> None:
     assert str(client.client.base_url).rstrip("/") == "http://localhost:11434/v1"
 
 
-@pytest.mark.parametrize("api", ["anthropic", "openai"])
-def test_our_retry_setting_actually_reaches_the_sdk(api: str) -> None:
+def test_the_anthropic_sdk_still_gets_our_retry_setting() -> None:
     """Retries change wall-clock and money per episode, which are headline
-    numbers, so the value has to be ours rather than the SDK default of 2."""
+    numbers, so the value has to be ours rather than the SDK default of 2.
+    No configured model uses this adapter, so it still delegates the
+    retrying to its SDK; the recorded limitation (invisible waits inside
+    latency) applies to it alone."""
     settings = _settings(backend="foundry", azure_foundry_resource="example-resource")
-    client = build_client(_spec(backend="foundry", api=api), settings, max_retries=7)
+    client = build_client(_spec(backend="foundry", api="anthropic"), settings, max_retries=7)
     assert client.client.max_retries == 7
+
+
+def test_the_openai_sdk_retries_are_off_because_the_adapter_owns_them() -> None:
+    """The Stage 7 wall-clock decision: the SDK retried invisibly, so a
+    throttled afternoon inflated every latency with nothing to say so.
+    The adapter now runs its own loop, governed by our max_retries, and
+    reports the waits per call; the SDK's loop must stay dead or calls
+    would be retried twice over."""
+    settings = _settings(backend="foundry", azure_foundry_resource="example-resource")
+    client = build_client(_spec(backend="foundry", api="openai"), settings, max_retries=7)
+    assert client.client.max_retries == 0  # the SDK's loop, deliberately off
+    assert client.max_retries == 7  # ours, run inside chat()
 
 
 @pytest.mark.parametrize("api", ["anthropic", "openai"])
@@ -526,3 +542,99 @@ def test_reasoning_tokens_ride_along_when_usage_is_summed() -> None:
     total = Usage(output_tokens=10, reasoning_tokens=4) + Usage(output_tokens=3)
     assert total.reasoning_tokens == 4
     assert total.output_tokens == 13
+
+
+# --- the owned retry loop ---------------------------------------------------
+# The Stage 7 wall-clock decision: this adapter retries for itself so that
+# time spent waiting out a throttle is measured per call (attempts and
+# retry_wait_s on the response) rather than vanishing into latency. These
+# tests fake the SDK and the sleep, so nothing waits and nothing connects.
+
+
+class _Status(Exception):
+    """A provider-shaped status error: status_code plus, optionally, a
+    response carrying a Retry-After header."""
+
+    def __init__(self, status_code: int, retry_after: str | None = None) -> None:
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+        if retry_after is not None:
+            self.response = SimpleNamespace(headers={"retry-after": retry_after})
+
+
+def _flaky_openai(failures: list[Exception], max_retries: int = 3) -> tuple:
+    """An OpenAI-protocol client whose SDK raises the queued failures
+    first, then answers; plus the waits the retry loop asked for."""
+    client = build_client(_spec(api="openai", backend="ollama"), EMPTY_SETTINGS, max_retries)
+
+    def create(**_kwargs):
+        if failures:
+            raise failures.pop(0)
+        return _openai_response(
+            content="ok",
+            tool_calls=None,
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, prompt_tokens_details=None),
+        )
+
+    client.__dict__["client"] = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return client
+
+
+def test_a_throttled_call_is_retried_and_the_wait_is_measured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(oai, "_sleep", waits.append)
+    client = _flaky_openai([_Status(429)])
+    reply = client.chat(messages=[Message(role=Role.USER, content="hi")])
+    assert reply.text == "ok"
+    assert reply.attempts == 2
+    assert waits == [1.0]  # the deterministic schedule's first step
+    assert reply.retry_wait_s == 1.0
+
+
+def test_the_servers_retry_after_header_is_honoured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """When the platform says how long, waiting less just earns another
+    429 and waiting the schedule could wait too long."""
+    waits: list[float] = []
+    monkeypatch.setattr(oai, "_sleep", waits.append)
+    client = _flaky_openai([_Status(429, retry_after="7")])
+    reply = client.chat(messages=[Message(role=Role.USER, content="hi")])
+    assert waits == [7.0]
+    assert reply.retry_wait_s == 7.0
+
+
+def test_retries_exhaust_and_the_last_error_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """max_retries retries, then the failure is the caller's to record:
+    the runner classifies it (M6) rather than the adapter hiding it."""
+    waits: list[float] = []
+    monkeypatch.setattr(oai, "_sleep", waits.append)
+    client = _flaky_openai([_Status(500), _Status(500), _Status(500)], max_retries=2)
+    with pytest.raises(_Status):
+        client.chat(messages=[Message(role=Role.USER, content="hi")])
+    assert waits == [1.0, 2.0]  # two retries on the schedule, then surrender
+
+
+def test_a_client_error_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 400 will fail identically every time; retrying it is three more
+    round trips of the same answer at three more waits of cost."""
+    waits: list[float] = []
+    monkeypatch.setattr(oai, "_sleep", waits.append)
+    client = _flaky_openai([_Status(400)])
+    with pytest.raises(_Status):
+        client.chat(messages=[Message(role=Role.USER, content="hi")])
+    assert waits == []
+
+
+def test_a_connection_drop_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Timeouts and drops carry no HTTP status; they are the transient
+    kind retrying exists for, and the SDK's own list includes them."""
+    waits: list[float] = []
+    monkeypatch.setattr(oai, "_sleep", waits.append)
+    dropped = APIConnectionError(request=httpx.Request("POST", "http://localhost/v1"))
+    client = _flaky_openai([dropped])
+    reply = client.chat(messages=[Message(role=Role.USER, content="hi")])
+    assert reply.attempts == 2
+    assert waits == [1.0]

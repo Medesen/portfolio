@@ -119,7 +119,7 @@ def test_the_decide_call_carries_the_s1_condition(tasks: list[dict]) -> None:
 def test_enacting_the_correct_calls_scores_success_under_s1(tasks: list[dict]) -> None:
     task = first_of_scenario(tasks, 1)
     client = FakeClient(responses=[make_response(calls_from(task["expected_outcomes"][0]))])
-    record, line = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024, system="s1")
+    record, (line,) = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024, system="s1")
     assert record.verdict.success
     assert record.steps == 1
     # Validity counts the model's calls only; the workflow's lookups are
@@ -132,7 +132,7 @@ def test_enacting_the_correct_calls_scores_success_under_s1(tasks: list[dict]) -
 def test_s0_episodes_log_an_empty_mechanical_list(tasks: list[dict]) -> None:
     task = first_of_scenario(tasks, 5)
     client = FakeClient(responses=[make_response(())])
-    _, line = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024, system="s0")
+    _, (line,) = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024, system="s0")
     assert line["mechanical_calls"] == []
 
 

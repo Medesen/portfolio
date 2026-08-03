@@ -14,6 +14,7 @@ rather than raise an error.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any
 
@@ -26,6 +27,50 @@ from backoffice.llm.types import (
     ToolSpec,
     Usage,
 )
+
+_LOGGER = logging.getLogger(__name__)
+
+# This adapter runs its own retry loop rather than the SDK's (the Stage 7
+# wall-clock decision). The SDK retries invisibly: a 429 costs up to a
+# minute of waiting that lands inside latency_s with nothing to say it
+# happened, which made every published latency "indicative, not
+# comparable". Owning the loop makes the waiting a measured number
+# (ChatResponse.retry_wait_s) instead of an unstated bias. The statuses
+# retried are the SDK's own list: request timeout, conflict, throttle,
+# and every server-side failure; connection drops and timeouts arrive
+# with no status at all and are retried too.
+_RETRYABLE_STATUSES = frozenset({408, 409, 429})
+
+# A seam for tests: the retry loop sleeps through this name, so a test
+# can observe the waits without actually waiting.
+_sleep = time.sleep
+
+
+def _is_retryable(exc: Exception) -> bool:
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        # Timeouts and connection drops carry no HTTP status. The SDK
+        # raises APIConnectionError for exactly these (APITimeoutError is
+        # a subclass), and they are the transient kind retrying exists for.
+        from openai import APIConnectionError  # noqa: PLC0415
+
+        return isinstance(exc, APIConnectionError)
+    return status in _RETRYABLE_STATUSES or status >= 500
+
+
+def _wait_before_retry(exc: Exception, retry_index: int) -> float:
+    """Seconds to wait: the server's Retry-After header when it sends one
+    in seconds form, otherwise deterministic exponential backoff (1, 2, 4).
+    Deterministic on purpose: jitter exists to desynchronise fleets, and
+    this project is one client whose tests want predictable waits."""
+    response = getattr(exc, "response", None)
+    header = response.headers.get("retry-after") if response is not None else None
+    if header is not None:
+        try:
+            return max(float(header), 0.0)
+        except ValueError:
+            pass  # the HTTP-date form of the header; fall back to the schedule
+    return float(2**retry_index)
 
 
 def _tool_schema(tool: ToolSpec) -> dict[str, Any]:
@@ -99,7 +144,11 @@ class OpenAICompatibleClient(LLMClient):
                 # deliberate and greppable rather than accidental.
                 api_key=self.settings.azure_foundry_api_key.get_secret_value(),
                 base_url=self.settings.foundry_openai_base_url,
-                max_retries=self.max_retries,
+                # Zero on purpose, not an oversight: chat() runs this
+                # adapter's own retry loop so throttle waits are measured
+                # and reported per call rather than vanishing into latency.
+                # self.max_retries governs that loop instead.
+                max_retries=0,
                 timeout=self.timeout_s,
             )
 
@@ -111,7 +160,8 @@ class OpenAICompatibleClient(LLMClient):
             return OpenAI(
                 api_key="ollama-needs-no-key",
                 base_url=f"{self.settings.ollama_host.rstrip('/')}/v1",
-                max_retries=self.max_retries,
+                # Zero for the same reason as the Foundry branch above.
+                max_retries=0,
                 timeout=self.timeout_s,
             )
 
@@ -142,7 +192,29 @@ class OpenAICompatibleClient(LLMClient):
             request.update(self.spec.extra_params)
 
         started = time.monotonic()
-        response = self.client.chat.completions.create(**request)
+        attempts = 0
+        retry_wait = 0.0
+        while True:
+            attempts += 1
+            try:
+                response = self.client.chat.completions.create(**request)
+                break
+            except Exception as exc:
+                if attempts > self.max_retries or not _is_retryable(exc):
+                    raise
+                wait = _wait_before_retry(exc, attempts - 1)
+                # A warning, not info, so it survives the runners' httpx
+                # silencing: these lines are the live throttle visibility.
+                _LOGGER.warning(
+                    "%s: %s; retrying in %.1fs (attempt %d of %d)",
+                    self.spec.label,
+                    type(exc).__name__,
+                    wait,
+                    attempts,
+                    self.max_retries + 1,
+                )
+                _sleep(wait)
+                retry_wait += wait
         latency = time.monotonic() - started
 
         choice = response.choices[0]
@@ -161,6 +233,8 @@ class OpenAICompatibleClient(LLMClient):
             # here when reasoning is on. With the off switch pinned in
             # extra_params this stays empty, and the bake-off checks that.
             reasoning_text=getattr(choice.message, "reasoning_content", "") or "",
+            attempts=attempts,
+            retry_wait_s=retry_wait,
         )
 
     @staticmethod

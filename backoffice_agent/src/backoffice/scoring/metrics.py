@@ -44,6 +44,12 @@ class EpisodeRecord:
     tool_calls_valid: int | None = None
     platform_rejections: int = 0
     throttled_calls: int = 0
+    # Why the loop arm's episode ended (completed, a cap, a guardrail, or
+    # a platform failure). A runner measurement like the fields above, but
+    # only the loop has an exit to explain: None for the single-call arms.
+    # Not aggregated here; the per-run stop-reason mix is read from
+    # episodes.jsonl, where every episode carries it.
+    stop_reason: str | None = None
 
 
 @dataclass(frozen=True)

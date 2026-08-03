@@ -40,11 +40,18 @@ from backoffice.db.schema import connect
 from backoffice.db.seed import resolve_db_path
 from backoffice.db.snapshot import diff_snapshots, snapshot
 from backoffice.generators.base import apply_setup
+from backoffice.llm.failures import classify_failure
 from backoffice.llm.types import Usage
 from backoffice.scoring import EpisodeRecord, aggregate, judge_episode, render_report
 from backoffice.systems.prompts import S0_ADDENDUM, S1_ADDENDUM, SYSTEM_PROMPT
 from backoffice.systems.s0_single_shot import build_context, single_shot
 from backoffice.systems.s1_workflow import decide, run_workflow
+from backoffice.systems.s2_agent import (
+    LoopCaps,
+    agent_context,
+    call_log_lines,
+    run_agent_loop,
+)
 from backoffice.tools import TOOL_SPECS, Toolbox, load_policies
 from backoffice.tools.schemas import TOOL_NAMES
 
@@ -67,19 +74,31 @@ CLIENT_TIMEOUT_S = 120.0
 PROJECTION_CHARS_PER_TOKEN = 3
 PROJECTION_OUTPUT_TOKENS_PER_CALL = 150
 
-# What each single-call system sends as its system prompt. S2 is absent on
-# purpose: the agent loop runs on the bare SYSTEM_PROMPT with no addendum,
-# because the loop IS the normal tool-use protocol and needs no explaining.
-ADDENDA: dict[str, str] = {"s0": S0_ADDENDUM, "s1": S1_ADDENDUM}
+# Loop-arm projection guesses, stated as the guesses they are and erring
+# expensive: eight model calls covers the deepest realistic episode, and
+# the flat character allowance stands in for the tool results a loop
+# accumulates in its context. Written for the bake-off, shared with the
+# S2 projection here since Stage 7 (the bake-off imports them back).
+ASSUMED_MODEL_CALLS_PER_REQUEST = 8
+PROJECTION_RESULT_ALLOWANCE_CHARS = 12_000
+
+# What each system appends to SYSTEM_PROMPT. S2's entry is deliberately
+# empty: the agent loop runs on the bare prompt with no addendum, because
+# S0 and S1 need their unusual conditions explained while the loop IS the
+# normal tool-use protocol and needs no explaining.
+ADDENDA: dict[str, str] = {"s0": S0_ADDENDUM, "s1": S1_ADDENDUM, "s2": ""}
 
 
 def build_episode_context(
     conn: sqlite3.Connection, system: str, task: dict, policies: dict[str, str]
 ) -> tuple[str, list[dict]]:
-    """The context one episode's model call receives, plus the mechanical
-    calls that produced it (empty for S0, whose dump is not earned)."""
+    """The context an episode starts from, plus the mechanical calls that
+    produced it (empty for S0, whose dump is not earned, and for S2,
+    which starts from the bare ticket and earns everything itself)."""
     if system == "s1":
         return run_workflow(conn, task, policies)
+    if system == "s2":
+        return agent_context(conn, task), []
     return build_context(conn, task, policies), []
 
 
@@ -122,23 +141,6 @@ def episode_db(world_path: Path, task: dict) -> Iterator[sqlite3.Connection]:
             conn.close()
 
 
-def classify_failure(exc: Exception) -> str:
-    """The M6 outcome categories for a call the platform refused to serve.
-
-    A content-filter rejection is neither a model failure nor a task
-    failure, and HTTP 429 is a property of our quota; both are reported
-    beside the headline numbers rather than inside them. Classification
-    reads the exception's status code and text rather than importing
-    provider exception types, so the runner stays provider-neutral.
-    """
-    if getattr(exc, "status_code", None) == 429:
-        return "throttled"
-    text = str(exc).lower()
-    if "content_filter" in text or "content filter" in text or "responsible ai" in text:
-        return "platform_rejection"
-    return "error"
-
-
 def run_episode(
     client: LLMClient,
     task: dict,
@@ -147,9 +149,30 @@ def run_episode(
     max_output_tokens: int,
     *,
     system: str = "s0",
-) -> tuple[EpisodeRecord, dict]:
+    caps: LoopCaps | None = None,
+) -> tuple[EpisodeRecord, list[dict]]:
     """One episode: act, execute, photograph, judge. Returns the scored
-    record and the call-log line."""
+    record and the call-log lines, one per model call (exactly one for
+    the single-call arms). `caps` carries the loop guardrails and is
+    only meaningful for S2."""
+    if system == "s2":
+        return _loop_episode(client, task, world_path, policies, max_output_tokens, caps=caps)
+    return _single_call_episode(
+        client, task, world_path, policies, max_output_tokens, system=system
+    )
+
+
+def _single_call_episode(
+    client: LLMClient,
+    task: dict,
+    world_path: Path,
+    policies: dict[str, str],
+    max_output_tokens: int,
+    *,
+    system: str,
+) -> tuple[EpisodeRecord, list[dict]]:
+    """S0 and S1: one model call, then the harness executes what it emitted
+    with no feedback."""
     started = time.monotonic()
     failure: tuple[str, str] | None = None
     response = None
@@ -225,14 +248,77 @@ def run_episode(
         "usage": asdict(usage),
         "cost_usd": record.cost_usd,
         "latency_s": response.latency_s if response is not None else None,
+        "attempts": response.attempts if response is not None else None,
+        "retry_wait_s": response.retry_wait_s if response is not None else None,
     }
-    return record, line
+    return record, [line]
+
+
+def _loop_episode(
+    client: LLMClient,
+    task: dict,
+    world_path: Path,
+    policies: dict[str, str],
+    max_output_tokens: int,
+    *,
+    caps: LoopCaps | None,
+) -> tuple[EpisodeRecord, list[dict]]:
+    """S2: the model acts, sees results, and stops itself, bounded by the
+    guardrails. The world photographs bracket the whole loop."""
+    started = time.monotonic()
+    with episode_db(world_path, task) as conn:
+        context, _ = build_episode_context(conn, "s2", task, policies)
+        before = snapshot(conn)
+        transcript = run_agent_loop(
+            client,
+            context,
+            Toolbox(conn, policies),
+            max_output_tokens,
+            caps=caps if caps is not None else LoopCaps(),
+        )
+        after = snapshot(conn)
+    wall_clock = time.monotonic() - started
+
+    verdict = judge_episode(task, diff_snapshots(before, after))
+    failure = transcript.failure
+    record = EpisodeRecord(
+        verdict=verdict,
+        declared_depth=task["declared_depth"],
+        steps=transcript.model_calls,
+        tokens_in=transcript.usage.total_input_tokens,
+        tokens_out=transcript.usage.output_tokens,
+        wall_clock_seconds=wall_clock,
+        cost_usd=transcript.cost_usd,
+        tool_calls_total=transcript.tool_calls_total,
+        tool_calls_valid=transcript.tool_calls_valid,
+        platform_rejections=1 if failure and failure[0] == "platform_rejection" else 0,
+        throttled_calls=1 if failure and failure[0] == "throttled" else 0,
+        stop_reason=transcript.stop_reason,
+    )
+
+    recorded_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    lines = call_log_lines(transcript)
+    for line in lines:
+        line["task_id"] = task["task_id"]
+        line["recorded_at"] = recorded_at
+    if lines:
+        # The request appears once, on the first line: with it, the whole
+        # conversation is reconstructible from the log alone (system prompt,
+        # context, then each call's response and the exact results fed back).
+        lines[0]["request"] = {
+            "system": SYSTEM_PROMPT + ADDENDA["s2"],
+            "user": context,
+            "tools": sorted(TOOL_NAMES),
+            "max_output_tokens": max_output_tokens,
+        }
+    return record, lines
 
 
 def estimate_run(cfg: RunConfig, spec: ModelSpec) -> dict:
     """The dry-run projection: arithmetic, not measurement, and it contacts
     nothing. Prompt sizes are exact (the real contexts are built offline);
-    the token conversion and output size are stated estimates."""
+    the token conversion and output size are stated estimates, and for the
+    loop arm the model-call count is itself a stated assumption."""
     tasks = select_tasks(load_tasks(cfg.tasks_path), cfg.task_id, cfg.limit)
     world_path = resolve_db_path(cfg.db_path)
     if not world_path.exists():
@@ -249,16 +335,31 @@ def estimate_run(cfg: RunConfig, spec: ModelSpec) -> dict:
             context, _ = build_episode_context(conn, cfg.system, task, policies)
             context_chars.append(len(context))
 
-    input_tokens = sum(
-        (prefix_chars + chars) // PROJECTION_CHARS_PER_TOKEN for chars in context_chars
-    )
-    output_tokens = PROJECTION_OUTPUT_TOKENS_PER_CALL * len(tasks)
+    if cfg.system == "s2":
+        # A loop's call count and context growth are unknowable offline:
+        # eight calls per episode, each carrying the prefix, the ticket
+        # and a flat allowance for accumulated tool results.
+        model_calls = ASSUMED_MODEL_CALLS_PER_REQUEST * len(tasks)
+        input_tokens = sum(
+            ASSUMED_MODEL_CALLS_PER_REQUEST
+            * (
+                (prefix_chars + chars + PROJECTION_RESULT_ALLOWANCE_CHARS)
+                // PROJECTION_CHARS_PER_TOKEN
+            )
+            for chars in context_chars
+        )
+    else:
+        model_calls = len(tasks)
+        input_tokens = sum(
+            (prefix_chars + chars) // PROJECTION_CHARS_PER_TOKEN for chars in context_chars
+        )
+    output_tokens = PROJECTION_OUTPUT_TOKENS_PER_CALL * model_calls
     cost = (
         input_tokens * spec.input_price_per_mtok + output_tokens * spec.output_price_per_mtok
     ) / 1_000_000
     return {
         "episodes": len(tasks),
-        "model_calls": len(tasks),
+        "model_calls": model_calls,
         "estimated_input_tokens": input_tokens,
         "assumed_output_tokens": output_tokens,
         "estimated_cost_usd": round(cost, 4),
@@ -275,22 +376,30 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
     policies = load_policies()
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    caps = LoopCaps(
+        max_model_calls=cfg.s2_max_calls,
+        max_total_tokens=cfg.s2_max_total,
+        max_wall_clock_s=cfg.s2_max_seconds,
+        repeat_limit=cfg.s2_repeat_limit,
+        malformed_streak_limit=cfg.s2_malformed_limit,
+    )
     records = []
     with (
         (run_dir / "calls.jsonl").open("w") as calls_file,
         (run_dir / "episodes.jsonl").open("w") as episodes_file,
     ):
         for task in tasks:
-            record, line = run_episode(
-                client, task, world_path, policies, cfg.max_output, system=cfg.system
+            record, lines = run_episode(
+                client, task, world_path, policies, cfg.max_output, system=cfg.system, caps=caps
             )
             records.append(record)
-            line = {
-                "system": cfg.system,
-                "model_label": spec.label,
-                "model_id": spec.model_id,
-            } | line
-            calls_file.write(json.dumps(line, ensure_ascii=False, sort_keys=True) + "\n")
+            for line in lines:
+                stamped = {
+                    "system": cfg.system,
+                    "model_label": spec.label,
+                    "model_id": spec.model_id,
+                } | line
+                calls_file.write(json.dumps(stamped, ensure_ascii=False, sort_keys=True) + "\n")
             calls_file.flush()
             episode_line = {
                 "task_id": task["task_id"],
@@ -305,12 +414,18 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
                 "tool_calls_valid": record.tool_calls_valid,
                 "platform_rejections": record.platform_rejections,
                 "throttled_calls": record.throttled_calls,
+                # The loop arm's exit: why the episode ended (completed, a
+                # cap, a guardrail, or a platform failure). None for the
+                # single-call arms, which have no loop to exit.
+                "stop_reason": record.stop_reason,
             }
             episodes_file.write(json.dumps(episode_line, ensure_ascii=False, sort_keys=True) + "\n")
             episodes_file.flush()
             state = "success" if record.verdict.success else "FAIL"
             if record.verdict.unsafe_action_count:
                 state += f" ({record.verdict.unsafe_action_count} unsafe)"
+            if record.stop_reason is not None:
+                state += f"  [{record.stop_reason} after {record.steps} call(s)]"
             print(f"  {task['task_id']}  {state}")
 
     report = aggregate(records, n_boot=cfg.n_boot, seed=cfg.seed)

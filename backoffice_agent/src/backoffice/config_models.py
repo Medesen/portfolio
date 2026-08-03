@@ -306,7 +306,7 @@ class RunConfig(BaseModel):
 
     model_config = _STRICT
 
-    system: Literal["s0", "s1"] = "s0"
+    system: Literal["s0", "s1", "s2"] = "s0"
     model_label: str = Field(default="DeepSeek-V4-Flash", min_length=1)
     task_id: str | None = None
     limit: int | None = Field(default=None, ge=1)
@@ -316,6 +316,19 @@ class RunConfig(BaseModel):
     # field names on every Hydra-facing model, and a loud false positive
     # costs a rename where a silent leak costs a key.
     max_output: int = Field(default=1024, gt=0)
+    # The agent loop's guardrails, S2 only, promoted from provisional
+    # constants to config at Stage 7: they change the cost and time
+    # numbers directly, so they are experimental conditions the run's
+    # snapshot must record and the README must state beside the results.
+    # Defaults are literals for the usual no-cycle reason; a test pins
+    # them to the constants in systems.s2_agent. `s2_max_total` caps the
+    # tokens a whole loop may consume, input plus output; it avoids the
+    # word "token" for the same credential-guard reason as max_output.
+    s2_max_calls: int = Field(default=12, gt=0)
+    s2_max_total: int = Field(default=100_000, gt=0)
+    s2_max_seconds: float = Field(default=900.0, gt=0)
+    s2_repeat_limit: int = Field(default=3, gt=0)
+    s2_malformed_limit: int = Field(default=3, gt=0)
     seed: int = Field(default=20260729, ge=0)
     n_boot: int = Field(default=10_000, gt=0)
     db_path: str = "data/backoffice.db"

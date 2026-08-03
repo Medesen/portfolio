@@ -52,6 +52,9 @@ class LLMClient(ABC):
         # Stated rather than left at the SDK default, because retries change
         # both wall-clock and money per episode, and those are headline
         # numbers. Anything that moves them is an experimental condition.
+        # Since Stage 7 the OpenAI adapter runs the retries itself so the
+        # waits are timed and reported; the Anthropic adapter, which no
+        # configured model uses, still hands this count to its SDK.
         self.max_retries = max_retries
         self.timeout_s = timeout_s
 

@@ -41,15 +41,21 @@ from backoffice.run_cmd import resolve_model
 from backoffice.scoring.bootstrap import bootstrap_ratio
 from backoffice.scoring.metrics import _money
 from backoffice.systems.prompts import SYSTEM_PROMPT
-from backoffice.systems.render import ticket_block
 from backoffice.systems.runner import (
+    ASSUMED_MODEL_CALLS_PER_REQUEST,
     CLIENT_TIMEOUT_S,
     PROJECTION_CHARS_PER_TOKEN,
     PROJECTION_OUTPUT_TOKENS_PER_CALL,
+    PROJECTION_RESULT_ALLOWANCE_CHARS,
     episode_db,
     resolve_path,
 )
-from backoffice.systems.s2_agent import LoopTranscript, run_agent_loop
+from backoffice.systems.s2_agent import (
+    LoopTranscript,
+    agent_context,
+    call_log_lines,
+    run_agent_loop,
+)
 from backoffice.tools import TOOL_SPECS, Toolbox, load_policies
 
 # The next free ids in the committed world, a property of the world exactly
@@ -57,13 +63,6 @@ from backoffice.tools import TOOL_SPECS, Toolbox, load_policies
 # database, so the inbound ticket always lands at the same ids.
 BAKEOFF_TICKET_ID = 126
 BAKEOFF_NOTE_ID = 214
-
-# Dry-run arithmetic only, stated as the guesses they are and erring
-# expensive: eight model calls covers the deepest realistic request, and
-# the flat character allowance stands in for the tool results a loop
-# accumulates in its context.
-ASSUMED_MODEL_CALLS_PER_REQUEST = 8
-PROJECTION_RESULT_ALLOWANCE_CHARS = 12_000
 
 # For the measured projection in the report: three systems by 150 tasks.
 # S0 and S1 episodes are single calls, so pricing all 450 at the loop's
@@ -110,21 +109,16 @@ def request_setup(entry: dict) -> dict:
 
 
 def request_context(conn, entry: dict) -> str:
-    """The rendered ticket, and nothing else: the loop's starting point.
-
-    The same shared beginning every system gets (customer known, order
-    not); the loop earns everything beyond it through calls.
-    """
-    row = conn.execute(
-        "SELECT customer_id, name FROM customers WHERE customer_id = ?",
-        (entry["customer_id"],),
-    ).fetchone()
+    """The rendered ticket, and nothing else: the loop's starting point,
+    built by the same agent_context S2 episodes use, so the bake-off
+    measures the candidates under the run condition rather than a copy
+    of it."""
     task = {
         "ticket_id": BAKEOFF_TICKET_ID,
         "customer_id": entry["customer_id"],
         "request": entry["body"],
     }
-    return ticket_block(conn, task, {"customer_id": row[0], "name": row[1]})
+    return agent_context(conn, task)
 
 
 def run_request(client, entry: dict, world_path, policies, max_output: int):
@@ -137,44 +131,13 @@ def run_request(client, entry: dict, world_path, policies, max_output: int):
 
 
 def call_lines(entry: dict, spec: ModelSpec, transcript: LoopTranscript) -> list[dict]:
-    """One JSONL line per model call: the provenance rule (plan review S3)
-    applied to the loop. The conversation is reconstructible from the
-    lines alone, because each carries its call's response and the exact
-    result strings fed back after it."""
-    lines = []
-    for index, call in enumerate(transcript.calls):
-        response = call.response
-        lines.append(
-            {
-                "request_id": entry["request_id"],
-                "model_label": spec.label,
-                "call_index": index,
-                "response": None
-                if response is None
-                else {
-                    "text": response.text,
-                    "stop_reason": response.stop_reason,
-                    "tool_calls": [
-                        {
-                            "id": c.id,
-                            "name": c.name,
-                            "raw_arguments": c.raw_arguments,
-                            "parse_error": c.parse_error,
-                        }
-                        for c in response.tool_calls
-                    ],
-                    "reasoning_text_present": bool(response.reasoning_text),
-                },
-                "executed": list(call.executed),
-                "usage": None if response is None else asdict(response.usage),
-                "cost_usd": 0.0 if response is None else response.cost_usd,
-                "latency_s": None if response is None else response.latency_s,
-                "failure": None
-                if call.failure is None
-                else {"category": call.failure[0], "detail": call.failure[1]},
-            }
-        )
-    return lines
+    """One JSONL line per model call: the shared per-call shape from
+    s2_agent.call_log_lines (the provenance rule, plan review S3), plus
+    this run's identifying fields."""
+    return [
+        {"request_id": entry["request_id"], "model_label": spec.label} | line
+        for line in call_log_lines(transcript)
+    ]
 
 
 def summarise_candidate(

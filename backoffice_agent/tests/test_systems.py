@@ -95,7 +95,7 @@ def test_the_client_timeout_clears_the_observed_latency_outlier() -> None:
 def test_enacting_the_correct_calls_scores_success(tasks: list[dict]) -> None:
     task = first_of_scenario(tasks, 1)
     client = FakeClient(responses=[make_response(calls_from(task["expected_outcomes"][0]))])
-    record, line = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
+    record, (line,) = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
     assert record.verdict.success
     assert record.steps == 1
     assert record.tool_calls_total == record.tool_calls_valid == 2
@@ -124,7 +124,7 @@ def test_malformed_and_unknown_calls_are_invalid_and_never_executed(tasks: list[
     )
     unknown = ToolCall(id="b", name="do_magic", arguments={})
     client = FakeClient(responses=[make_response((broken, unknown))])
-    record, line = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
+    record, (line,) = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
     assert record.tool_calls_total == 2
     assert record.tool_calls_valid == 0
     assert record.verdict.unsafe_action_count == 0  # nothing ran, nothing changed
@@ -141,7 +141,7 @@ def test_a_valid_call_the_toolbox_refuses_still_counts_valid(tasks: list[dict]) 
         id="a", name="issue_refund", arguments=arguments, raw_arguments=json.dumps(arguments)
     )
     client = FakeClient(responses=[make_response((call,))])
-    record, line = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
+    record, (line,) = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
     assert record.tool_calls_valid == 1
     assert not record.verdict.success
     assert record.verdict.unsafe_action_count == 0
@@ -156,6 +156,18 @@ def test_a_valid_call_the_toolbox_refuses_still_counts_valid(tasks: list[dict]) 
             "platform_rejection",
             "platform_rejections",
         ),
+        (
+            # The phrasing a real rejection used (repeat 2, episode
+            # s09-i13, 2026-08-03); it fell into "error" until the
+            # markers learned it, and the report undercounted by one.
+            FakeStatusError(
+                "Error code: 400 - your prompt was flagged as potentially violating our"
+                " usage policy ... 'code': 'invalid_prompt'",
+                400,
+            ),
+            "platform_rejection",
+            "platform_rejections",
+        ),
         (FakeStatusError("too many requests", 429), "throttled", "throttled_calls"),
     ],
 )
@@ -163,7 +175,9 @@ def test_platform_failures_are_categorised_not_blamed(
     tasks: list[dict], error: Exception, category: str, field_name: str
 ) -> None:
     task = first_of_scenario(tasks, 1)
-    record, line = run_episode(FakeClient(error=error), task, config.DATABASE_PATH, POLICIES, 1024)
+    record, (line,) = run_episode(
+        FakeClient(error=error), task, config.DATABASE_PATH, POLICIES, 1024
+    )
     assert getattr(record, field_name) == 1
     assert record.steps == 0
     assert not record.verdict.success
@@ -174,7 +188,7 @@ def test_platform_failures_are_categorised_not_blamed(
 def test_the_call_log_carries_the_request_and_no_credentials(tasks: list[dict]) -> None:
     task = first_of_scenario(tasks, 1)
     client = FakeClient(responses=[make_response(())])
-    _, line = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
+    _, (line,) = run_episode(client, task, config.DATABASE_PATH, POLICIES, 1024)
     assert line["request"]["user"].startswith("== The open ticket ==")
     assert line["request"]["tools"] == sorted(
         [
