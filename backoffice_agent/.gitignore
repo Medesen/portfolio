@@ -41,3 +41,17 @@ outputs/runs/*
 !outputs/bakeoff/
 outputs/bakeoff/*
 !outputs/bakeoff/bakeoff-20260802-172126/
+# Stage 7's headline: three repeats of all three systems on the workhorse,
+# 2026-08-03, one directory per run. The evidence behind the crossover
+# (worse than the floor on shallow tasks, far better on medium and deep,
+# plus 31 to 33 points of unsafe episodes) and the run-to-run spread
+# published beside the intervals.
+!outputs/runs/s0-gpt-5-mini-20260803-130824/
+!outputs/runs/s1-gpt-5-mini-20260803-132402/
+!outputs/runs/s2-gpt-5-mini-20260803-133002/
+!outputs/runs/s0-gpt-5-mini-20260803-145105/
+!outputs/runs/s1-gpt-5-mini-20260803-151146/
+!outputs/runs/s2-gpt-5-mini-20260803-152858/
+!outputs/runs/s0-gpt-5-mini-20260803-162741/
+!outputs/runs/s1-gpt-5-mini-20260803-164215/
+!outputs/runs/s2-gpt-5-mini-20260803-165245/
