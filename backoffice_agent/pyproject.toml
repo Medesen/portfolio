@@ -11,7 +11,8 @@ dependencies = [
     "anthropic>=0.120",
     "openai>=2.50",
     # Reads the gitignored .env for local development. The Azure job does not
-    # use it: there the key comes from Key Vault via a managed identity.
+    # use it: there is no .env and no key at all; the job's managed identity
+    # mints Entra ID tokens (proven per deployment 2026-08-03, Stage 8).
     "python-dotenv>=1.2",
     # Config validation. Both SDKs above already pull pydantic in, but it is
     # declared explicitly because it is imported directly: leaning on it
@@ -30,6 +31,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+azure = [
+    # The Stage 8 cloud path: Entra ID tokens for model calls and the blob
+    # upload, no key anywhere. azure-identity serves DefaultAzureCredential
+    # (the job's managed identity, az login on a laptop); azure-storage-blob
+    # carries the results out of the job. Optional because everything except
+    # token auth and `backoffice upload` runs without them.
+    "azure-identity>=1.17",
+    "azure-storage-blob>=12.19",
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",  # CI enforces a coverage floor; see the workflow for the number

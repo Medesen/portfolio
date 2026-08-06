@@ -219,9 +219,23 @@ class Settings(BaseModel):
     # 2026-07-31 (plan review, finding M1), so the default follows it.
     backend: Backend = "foundry"
     azure_foundry_resource: str | None = None
+    # How the Foundry route authenticates. "key" reads AZURE_FOUNDRY_API_KEY.
+    # "token" needs no key at all: the client presents an Entra ID token
+    # minted from whatever identity the environment holds (the Azure job's
+    # managed identity, or a laptop's az login), proven per deployment by
+    # scripts/probe_entra.py on 2026-08-03. Applies to the OpenAI-protocol
+    # adapter, which serves every configured model; the Anthropic adapter
+    # keeps its key-only path and its own docstring says so.
+    azure_foundry_auth: Literal["key", "token"] = "key"
     azure_foundry_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     ollama_host: str = "http://localhost:11434"
+    # Where `backoffice upload` sends run artifacts: the URL of a blob
+    # container, https://<account>.blob.core.windows.net/<container>. An
+    # address rather than a secret (uploads authenticate with an Entra ID
+    # token too), but machine-specific, so it lives here rather than in
+    # config: the job gets it injected and a laptop usually has none.
+    azure_results_container_url: str | None = None
 
     @property
     def foundry_openai_base_url(self) -> str | None:

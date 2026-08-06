@@ -16,9 +16,11 @@ from __future__ import annotations
 import json
 import logging
 import time
+from functools import cached_property
 from typing import Any
 
 from backoffice.llm.base import LLMClient, MissingCredentialError
+from backoffice.llm.entra import TokenSource
 from backoffice.llm.types import (
     ChatResponse,
     Message,
@@ -128,6 +130,21 @@ def _to_wire(messages: list[Message], system: str | None) -> list[dict[str, Any]
 class OpenAICompatibleClient(LLMClient):
     """Talks the OpenAI protocol, whoever is actually serving it."""
 
+    @cached_property
+    def _token_source(self) -> TokenSource | None:
+        """None means key mode, and chat() leaves the SDK's credential alone.
+
+        Armed from settings, not from _build_client, deliberately: chat()
+        reads this before its first self.client access, and when an earlier
+        version left the arming to the lazily built client, the first call
+        of a fresh process skipped the token swap and sent the placeholder
+        key to the wire. The 2026-08-06 token-mode smoke failed with 401 on
+        exactly that; two lazy attributes must not order-depend on each
+        other."""
+        if self.spec.backend == "foundry" and self.settings.azure_foundry_auth == "token":
+            return TokenSource()
+        return None
+
     def _build_client(self) -> Any:
         # Imported on first use. See the note in anthropic_client.
         from openai import OpenAI  # noqa: PLC0415
@@ -137,12 +154,23 @@ class OpenAICompatibleClient(LLMClient):
                 raise MissingCredentialError(
                     "AZURE_FOUNDRY_RESOURCE is not set, so there is no Foundry resource to call."
                 )
-            if not self.settings.azure_foundry_api_key:
+            if self._token_source is not None:
+                # The Stage 8 story, proven per deployment by the owner's
+                # probe on 2026-08-03: an Entra ID token where the key
+                # would go, minted from whatever identity the environment
+                # holds (the job's managed identity, or az login). The SDK
+                # sends api_key as a Bearer header, which is exactly how a
+                # token is presented; chat() swaps the real token in before
+                # every call, so this placeholder never reaches the wire.
+                api_key = "entra-token-minted-per-call"
+            elif not self.settings.azure_foundry_api_key:
                 raise MissingCredentialError("AZURE_FOUNDRY_API_KEY is not set.")
+            else:
+                # See the note in anthropic_client: unwrapping a SecretStr
+                # is deliberate and greppable rather than accidental.
+                api_key = self.settings.azure_foundry_api_key.get_secret_value()
             return OpenAI(
-                # See the note in anthropic_client: unwrapping a SecretStr is
-                # deliberate and greppable rather than accidental.
-                api_key=self.settings.azure_foundry_api_key.get_secret_value(),
+                api_key=api_key,
                 base_url=self.settings.foundry_openai_base_url,
                 # Zero on purpose, not an oversight: chat() runs this
                 # adapter's own retry loop so throttle waits are measured
@@ -197,6 +225,13 @@ class OpenAICompatibleClient(LLMClient):
         while True:
             attempts += 1
             try:
+                if self._token_source is not None:
+                    # Refresh the bearer credential before the attempt; the
+                    # SDK reads api_key per request, so assigning here is
+                    # enough. Inside the loop on purpose: a token that
+                    # expires during a backoff wait is re-minted rather
+                    # than presented dead.
+                    self.client.api_key = self._token_source.token()
                 response = self.client.chat.completions.create(**request)
                 break
             except Exception as exc:

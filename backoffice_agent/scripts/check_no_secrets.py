@@ -58,9 +58,15 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 # Note there is no \b at the front. An underscore counts as a word character,
 # so a leading \b refuses to match inside AZURE_FOUNDRY_API_KEY, which is the
 # exact shape of every variable name this project uses. A probe caught that.
+#
+# The trailing lookahead refuses a value followed by "(": that is a call,
+# not a literal (credential=DefaultAzureCredential() is Stage 8's keyless
+# story, and this hook flagged it 2026-08-06). The lookahead also refuses
+# the value class's own characters, or backtracking would shorten the match
+# by one and sneak past the parenthesis test.
 CREDENTIAL_ASSIGNMENT = re.compile(
     r"(?i)(api[_-]?key|secret|token|password|passwd|credential)\b"
-    r"\s*[:=]\s*[\"']?([A-Za-z0-9/+_\-]{16,})"
+    r"\s*[:=]\s*[\"']?([A-Za-z0-9/+_\-]{16,})(?![A-Za-z0-9/+_\-(])"
 )
 
 # Values that shout that they are not real. Real credentials are randomly

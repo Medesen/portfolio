@@ -50,6 +50,10 @@ DECOYS = [
     pytest.param('service_token = "your-secret-token"', id="placeholder-word"),
     pytest.param("self.api_key = settings.anthropic_api_key", id="attribute-access"),
     pytest.param("token = 42", id="short-value"),
+    # A value followed by "(" is a call, not a literal. Both shapes below are
+    # Stage 8's keyless credential object, flagged by the hook 2026-08-06.
+    pytest.param("self._credential = DefaultAzureCredential()", id="constructor-call"),
+    pytest.param("upload(url, credential=DefaultAzureCredential())", id="constructor-as-keyword"),
 ]
 
 

@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from backoffice import __version__, config
+from backoffice.cloud import upload_run
 from backoffice.llm import build_client
 from backoffice.scoring.arms import compare_arms, load_episodes, render_comparison
 from backoffice.scoring.bootstrap import N_BOOT_DEFAULT
@@ -47,18 +48,25 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
         return 1
 
     print(f"backend           {settings.backend}")
+    # Which credential the Foundry route presents: "key" reads the variable
+    # below, "token" mints an Entra ID token from the ambient identity and
+    # needs no key at all (the Azure job's mode; probed 2026-08-03).
+    print(f"foundry auth      {settings.azure_foundry_auth}")
 
     # Report only whether a credential is present, never any part of its value.
     # A doctor command that prints a key prefix is a doctor command that ends up
-    # pasted into a bug report.
+    # pasted into a bug report. The container URL is an address rather than a
+    # credential, but presence-only keeps this section one rule with no
+    # exceptions to reason about.
     credentials = {
         "AZURE_FOUNDRY_RESOURCE": settings.azure_foundry_resource,
         "AZURE_FOUNDRY_API_KEY": settings.azure_foundry_api_key,
         "ANTHROPIC_API_KEY": settings.anthropic_api_key,
+        "AZURE_RESULTS_CONTAINER_URL": settings.azure_results_container_url,
     }
     print("\ncredentials")
     for name, value in credentials.items():
-        print(f"  {name:<24} {'set' if value else 'not set'}")
+        print(f"  {name:<28} {'set' if value else 'not set'}")
 
     print("\npaths")
     for name, path in (
@@ -132,6 +140,28 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_upload(args: argparse.Namespace) -> int:
+    """Copy a run directory into the results blob container. The Azure job's
+    exit path, equally runnable from a laptop. Upload only, on purpose:
+    pulling results down is one `az storage blob download-batch` away and
+    needs no code here."""
+    settings = config.load_settings()
+    url = settings.azure_results_container_url
+    if not url:
+        print(
+            "AZURE_RESULTS_CONTAINER_URL is not set, so there is nowhere to upload.",
+            file=sys.stderr,
+        )
+        return 1
+    run_dir = _resolve_run_dir(args.run_dir)
+    if not run_dir.is_dir():
+        print(f"not a run directory: {run_dir}", file=sys.stderr)
+        return 1
+    for name in upload_run(run_dir, url):
+        print(f"  uploaded {name}")
+    return 0
+
+
 def _run_hydra_command(name: str, overrides: list[str]) -> int:
     """Hand a command to Hydra, which reads sys.argv itself.
 
@@ -191,6 +221,14 @@ def main(argv: list[str] | None = None) -> int:
         "--seed", type=int, default=config.SEED, help=f"resampling seed (default {config.SEED})"
     )
     compare.set_defaults(func=_cmd_compare)
+
+    upload = subparsers.add_parser(
+        "upload",
+        help="copy a run directory into the results blob container"
+        " (the Azure job's exit path; authenticates with an Entra ID token)",
+    )
+    upload.add_argument("run_dir", help="run directory to upload")
+    upload.set_defaults(func=_cmd_upload)
 
     parsed = parser.parse_args(args)
     return parsed.func(parsed)

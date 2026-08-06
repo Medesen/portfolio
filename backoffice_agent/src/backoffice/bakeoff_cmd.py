@@ -332,9 +332,11 @@ def main(cfg: BakeoffConfig) -> None:
         return
 
     # Same silencing as the run command: the SDK's transport logs one INFO
-    # line per HTTP request. Its retry warnings stay visible on purpose;
+    # line per HTTP request, and in token mode the azure credential chain
+    # narrates its probe at INFO. Retry warnings stay visible on purpose;
     # they are the only throttle signal.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("azure").setLevel(logging.WARNING)
 
     settings = config.load_settings()
     world_path = resolve_db_path(cfg.db_path)

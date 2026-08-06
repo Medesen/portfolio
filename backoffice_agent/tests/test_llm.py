@@ -23,6 +23,7 @@ from backoffice.llm import (
 )
 from backoffice.llm import anthropic_client as anth
 from backoffice.llm import openai_client as oai
+from backoffice.llm.entra import ENTRA_SCOPE, REFRESH_MARGIN_S, TokenSource
 from backoffice.llm.types import Message, Role, ToolCall, ToolResult, ToolSpec, Usage
 
 TOOL = ToolSpec(
@@ -425,6 +426,126 @@ def test_a_missing_foundry_key_is_named_before_any_round_trip(api: str) -> None:
     client = build_client(_spec(backend="foundry", api=api), settings)
     with pytest.raises(MissingCredentialError, match="AZURE_FOUNDRY_API_KEY"):
         _ = client.client
+
+
+# --- Entra ID token auth (the Stage 8 cloud path) ---------------------------
+
+
+class _FakeCredential:
+    """get_token hands out the given (token, expires_on) pairs in order,
+    repeating the last one, and counts how often it was asked to mint."""
+
+    def __init__(self, tokens: list[tuple[str, float]]) -> None:
+        self._tokens = tokens
+        self.mints = 0
+
+    def get_token(self, scope: str) -> SimpleNamespace:
+        assert scope == ENTRA_SCOPE
+        self.mints += 1
+        token, expires_on = self._tokens[min(self.mints - 1, len(self._tokens) - 1)]
+        return SimpleNamespace(token=token, expires_on=expires_on)
+
+
+def test_token_source_caches_until_near_expiry() -> None:
+    """One mint per hour, not one per model call. On a laptop get_token
+    shells out to az and costs a second, so the sweep's viability under
+    token auth rests on this cache."""
+    credential = _FakeCredential([("tok-1", 3600.0), ("tok-2", 7200.0)])
+    now = {"t": 0.0}
+    source = TokenSource(credential, clock=lambda: now["t"])
+    assert source.token() == "tok-1"
+    now["t"] = 3600.0 - REFRESH_MARGIN_S - 1  # comfortably before the margin
+    assert source.token() == "tok-1"
+    assert credential.mints == 1
+    now["t"] = 3600.0 - REFRESH_MARGIN_S  # the margin's edge: refresh
+    assert source.token() == "tok-2"
+    assert credential.mints == 2
+
+
+def test_token_mode_needs_no_key() -> None:
+    """The point of the 2026-08-03 probe: with auth=token a missing
+    AZURE_FOUNDRY_API_KEY is not an error, because there is no key in the
+    story at all."""
+    settings = Settings(
+        backend="foundry", azure_foundry_resource="example-resource", azure_foundry_auth="token"
+    )
+    client = build_client(_spec(backend="foundry", api="openai"), settings)
+    assert client.client.max_retries == 0  # construction succeeded, SDK loop off
+    assert client._token_source is not None
+
+
+def test_auth_defaults_to_key_so_laptop_behaviour_is_unchanged() -> None:
+    assert Settings(backend="direct").azure_foundry_auth == "key"
+
+
+def test_token_mode_presents_a_fresh_token_on_every_attempt() -> None:
+    """chat() re-reads the token source before each attempt, so a token
+    that expires mid-episode (or during a backoff wait) is re-minted
+    rather than presented dead."""
+    settings = Settings(
+        backend="foundry", azure_foundry_resource="example-resource", azure_foundry_auth="token"
+    )
+    client = build_client(_spec(backend="foundry", api="openai"), settings)
+    credential = _FakeCredential([("tok-1", 3600.0), ("tok-2", 7200.0)])
+    now = {"t": 0.0}
+    client._token_source = TokenSource(credential, clock=lambda: now["t"])
+    presented: list[str] = []
+
+    def record(**_kwargs):
+        presented.append(client.client.api_key)
+        return _openai_response(
+            content="",
+            tool_calls=[],
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, prompt_tokens_details=None),
+        )
+
+    client.__dict__["client"] = SimpleNamespace(
+        api_key="entra-token-minted-per-call",
+        chat=SimpleNamespace(completions=SimpleNamespace(create=record)),
+    )
+    client.chat([Message(role=Role.USER, content="hi")])
+    now["t"] = 3600.0  # past expiry; the next call must not reuse tok-1
+    client.chat([Message(role=Role.USER, content="hi")])
+    assert presented == ["tok-1", "tok-2"]
+
+
+def test_the_first_call_of_a_fresh_client_presents_a_token_not_the_placeholder(
+    monkeypatch,
+) -> None:
+    """Regression: the 2026-08-06 token-mode smoke failed with 401 because
+    chat() read _token_source before the first self.client access had armed
+    it, so the placeholder key reached the wire on the process's first call
+    (and only that call, which would have made a full sweep fail quietly on
+    one episode). Unlike the test above, nothing here pre-arms the source
+    or pre-builds the client: this is the production wiring, first call."""
+    presented: list[str] = []
+
+    class _FakeSDK:
+        def __init__(self, *, api_key: str, **_kwargs) -> None:
+            self.api_key = api_key
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+        def _create(self, **_kwargs):
+            presented.append(self.api_key)
+            return _openai_response(
+                content="",
+                tool_calls=[],
+                usage=SimpleNamespace(
+                    prompt_tokens=1, completion_tokens=1, prompt_tokens_details=None
+                ),
+            )
+
+    monkeypatch.setattr("openai.OpenAI", _FakeSDK)
+    monkeypatch.setattr(
+        "backoffice.llm.openai_client.TokenSource",
+        lambda: TokenSource(_FakeCredential([("tok-1", 3600.0)]), clock=lambda: 0.0),
+    )
+    settings = Settings(
+        backend="foundry", azure_foundry_resource="example-resource", azure_foundry_auth="token"
+    )
+    client = build_client(_spec(backend="foundry", api="openai"), settings)
+    client.chat([Message(role=Role.USER, content="hi")])
+    assert presented == ["tok-1"]
 
 
 # --- request assembly -------------------------------------------------------

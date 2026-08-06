@@ -54,8 +54,12 @@ def main(cfg: RunConfig) -> None:
 
     # The OpenAI SDK's transport logs one INFO line per HTTP request, which
     # across a 150-episode sweep is 150 lines of noise between the progress
-    # lines. Warnings and errors still surface.
+    # lines. Warnings and errors still surface. The azure loggers get the
+    # same treatment: in token mode DefaultAzureCredential narrates its
+    # whole credential probe at INFO (seen live in the 2026-08-06 smoke),
+    # and those lines belong in neither a terminal nor the job's logs.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("azure").setLevel(logging.WARNING)
 
     settings = config.load_settings()
     client = build_client(spec, settings, timeout_s=CLIENT_TIMEOUT_S)

@@ -56,7 +56,7 @@ def test_doctor_reports_presence_and_never_the_value(
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
 
-    assert "ANTHROPIC_API_KEY        set" in out
+    assert "ANTHROPIC_API_KEY            set" in out
     assert FAKE_KEY not in out
     for fragment in ("sk-ant", "x7Kd9mQ2", FAKE_KEY[-8:]):
         assert fragment not in out

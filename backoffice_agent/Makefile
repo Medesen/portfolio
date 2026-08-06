@@ -18,7 +18,7 @@ help: ## Show this help
 $(VENV)/bin/activate: pyproject.toml
 	python3 -m venv $(VENV)
 	$(PIP) install --quiet --upgrade pip
-	$(PIP) install --quiet -e ".[dev]"
+	$(PIP) install --quiet -e ".[dev,azure]"
 	@touch $(VENV)/bin/activate
 
 setup: $(VENV)/bin/activate hooks ## Create the virtual environment and install the git hook
@@ -66,7 +66,7 @@ lock: $(VENV)/bin/activate ## Regenerate requirements.lock from pyproject.toml (
 	# holds pip below 26 while compiling. Found empirically 2026-08-01; drop
 	# the pin when a pip-tools release supports current pip.
 	$(PIP) install --quiet pip-tools "pip<26"
-	$(VENV)/bin/pip-compile --extra=dev --output-file=requirements.lock pyproject.toml
+	$(VENV)/bin/pip-compile --extra=dev --extra=azure --output-file=requirements.lock pyproject.toml
 
 clean: ## Remove the virtual environment and tooling caches
 	rm -rf $(VENV) .pytest_cache .ruff_cache

@@ -277,8 +277,10 @@ def load_settings(env_file: Path | None = None) -> Settings:
         {
             "backend": (os.environ.get("BACKOFFICE_LLM_BACKEND") or "foundry").strip().lower(),
             "azure_foundry_resource": _get("AZURE_FOUNDRY_RESOURCE"),
+            "azure_foundry_auth": (os.environ.get("AZURE_FOUNDRY_AUTH") or "key").strip().lower(),
             "azure_foundry_api_key": _get("AZURE_FOUNDRY_API_KEY"),
             "anthropic_api_key": _get("ANTHROPIC_API_KEY"),
             "ollama_host": os.environ.get("OLLAMA_HOST") or "http://localhost:11434",
+            "azure_results_container_url": _get("AZURE_RESULTS_CONTAINER_URL"),
         }
     )
