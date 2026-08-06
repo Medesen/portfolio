@@ -28,6 +28,7 @@ from backoffice.tools.schemas import (
     TOOL_SPECS,
 )
 from backoffice.tools.toolbox import Toolbox, load_policies
+from backoffice.tools.unreliable import UnreliableToolbox
 
 __all__ = [
     "CONTROL_TOOLS",
@@ -35,5 +36,6 @@ __all__ = [
     "STATE_CHANGING_TOOLS",
     "TOOL_SPECS",
     "Toolbox",
+    "UnreliableToolbox",
     "load_policies",
 ]

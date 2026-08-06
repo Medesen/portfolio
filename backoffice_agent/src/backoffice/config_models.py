@@ -343,6 +343,14 @@ class RunConfig(BaseModel):
     s2_max_seconds: float = Field(default=900.0, gt=0)
     s2_repeat_limit: int = Field(default=3, gt=0)
     s2_malformed_limit: int = Field(default=3, gt=0)
+    # Stage 9's knob: the probability that any one tool call fails with
+    # an injected fault (timeout, transient error, empty result, or
+    # malformed response; tools/unreliable.py) instead of executing.
+    # Zero, the default, means the failure layer does not exist and the
+    # toolbox is exactly the bare one every earlier stage ran on. The
+    # bounds are the range constraint 1.4 promised before any sweep
+    # spends: a rate of 3 instead of 0.3 must fail before money moves.
+    failure_rate: float = Field(default=0.0, ge=0, le=1)
     seed: int = Field(default=20260729, ge=0)
     n_boot: int = Field(default=10_000, gt=0)
     db_path: str = "data/backoffice.db"

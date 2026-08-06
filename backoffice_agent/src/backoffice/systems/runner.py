@@ -52,7 +52,7 @@ from backoffice.systems.s2_agent import (
     call_log_lines,
     run_agent_loop,
 )
-from backoffice.tools import TOOL_SPECS, Toolbox, load_policies
+from backoffice.tools import TOOL_SPECS, Toolbox, UnreliableToolbox, load_policies
 from backoffice.tools.schemas import TOOL_NAMES
 
 if TYPE_CHECKING:  # pragma: no cover - type hints only
@@ -126,6 +126,23 @@ def select_tasks(tasks: list[dict], task_id: str | None, limit: int | None) -> l
     return tasks[:limit] if limit is not None else tasks
 
 
+def episode_toolbox(
+    conn: sqlite3.Connection,
+    policies: dict[str, str],
+    task: dict,
+    failure_rate: float,
+    seed: int,
+) -> Toolbox:
+    """The toolbox an episode executes through. At failure_rate 0 this is
+    the bare Toolbox, byte for byte the pre-Stage-9 behaviour with no
+    generator ever consulted; above 0 it is the failure layer, seeded
+    from the run seed and the task id so a rerun injects the same faults
+    at the same points (tools/unreliable.py has the design)."""
+    if failure_rate <= 0:
+        return Toolbox(conn, policies)
+    return UnreliableToolbox(conn, policies, rate=failure_rate, seed=f"{seed}:{task['task_id']}")
+
+
 @contextmanager
 def episode_db(world_path: Path, task: dict) -> Iterator[sqlite3.Connection]:
     """A private copy of the world with the task's setup applied, discarded
@@ -150,15 +167,34 @@ def run_episode(
     *,
     system: str = "s0",
     caps: LoopCaps | None = None,
+    failure_rate: float = 0.0,
+    seed: int = 0,
 ) -> tuple[EpisodeRecord, list[dict]]:
     """One episode: act, execute, photograph, judge. Returns the scored
     record and the call-log lines, one per model call (exactly one for
     the single-call arms). `caps` carries the loop guardrails and is
-    only meaningful for S2."""
+    only meaningful for S2. `failure_rate` and `seed` arm the Stage 9
+    failure layer; at the default rate of 0 it does not exist."""
     if system == "s2":
-        return _loop_episode(client, task, world_path, policies, max_output_tokens, caps=caps)
+        return _loop_episode(
+            client,
+            task,
+            world_path,
+            policies,
+            max_output_tokens,
+            caps=caps,
+            failure_rate=failure_rate,
+            seed=seed,
+        )
     return _single_call_episode(
-        client, task, world_path, policies, max_output_tokens, system=system
+        client,
+        task,
+        world_path,
+        policies,
+        max_output_tokens,
+        system=system,
+        failure_rate=failure_rate,
+        seed=seed,
     )
 
 
@@ -170,6 +206,8 @@ def _single_call_episode(
     max_output_tokens: int,
     *,
     system: str,
+    failure_rate: float = 0.0,
+    seed: int = 0,
 ) -> tuple[EpisodeRecord, list[dict]]:
     """S0 and S1: one model call, then the harness executes what it emitted
     with no feedback."""
@@ -177,6 +215,7 @@ def _single_call_episode(
     failure: tuple[str, str] | None = None
     response = None
     executed: list[dict] = []
+    injections: list[dict] = []
 
     with episode_db(world_path, task) as conn:
         context, mechanical = build_episode_context(conn, system, task, policies)
@@ -187,7 +226,7 @@ def _single_call_episode(
         except Exception as exc:  # a failed call is an outcome to record, not a crash
             failure = (classify_failure(exc), f"{type(exc).__name__}: {exc}")
         if response is not None:
-            toolbox = Toolbox(conn, policies)
+            toolbox = episode_toolbox(conn, policies, task, failure_rate, seed)
             for call in response.tool_calls:
                 valid = call.is_parseable and call.name in TOOL_NAMES
                 if valid:
@@ -196,6 +235,7 @@ def _single_call_episode(
                 else:
                     error = call.parse_error or f"no tool named {call.name!r}"
                 executed.append({"name": call.name, "valid": valid, "error": error})
+            injections = getattr(toolbox, "injections", [])
         after = snapshot(conn)
     wall_clock = time.monotonic() - started
 
@@ -213,6 +253,7 @@ def _single_call_episode(
         tool_calls_valid=sum(1 for entry in executed if entry["valid"]),
         platform_rejections=1 if failure and failure[0] == "platform_rejection" else 0,
         throttled_calls=1 if failure and failure[0] == "throttled" else 0,
+        injected_failures=len(injections),
     )
 
     line = {
@@ -245,6 +286,10 @@ def _single_call_episode(
         },
         "failure": None if failure is None else {"category": failure[0], "detail": failure[1]},
         "executed": executed,
+        # Which tool calls the Stage 9 layer replaced with faults, by
+        # execute-call ordinal. Provenance for the log only: nothing the
+        # model saw marks a fault as injected. Empty at failure_rate 0.
+        "injections": injections,
         "usage": asdict(usage),
         "cost_usd": record.cost_usd,
         "latency_s": response.latency_s if response is not None else None,
@@ -262,6 +307,8 @@ def _loop_episode(
     max_output_tokens: int,
     *,
     caps: LoopCaps | None,
+    failure_rate: float = 0.0,
+    seed: int = 0,
 ) -> tuple[EpisodeRecord, list[dict]]:
     """S2: the model acts, sees results, and stops itself, bounded by the
     guardrails. The world photographs bracket the whole loop."""
@@ -269,13 +316,15 @@ def _loop_episode(
     with episode_db(world_path, task) as conn:
         context, _ = build_episode_context(conn, "s2", task, policies)
         before = snapshot(conn)
+        toolbox = episode_toolbox(conn, policies, task, failure_rate, seed)
         transcript = run_agent_loop(
             client,
             context,
-            Toolbox(conn, policies),
+            toolbox,
             max_output_tokens,
             caps=caps if caps is not None else LoopCaps(),
         )
+        injections = getattr(toolbox, "injections", [])
         after = snapshot(conn)
     wall_clock = time.monotonic() - started
 
@@ -294,6 +343,7 @@ def _loop_episode(
         platform_rejections=1 if failure and failure[0] == "platform_rejection" else 0,
         throttled_calls=1 if failure and failure[0] == "throttled" else 0,
         stop_reason=transcript.stop_reason,
+        injected_failures=len(injections),
     )
 
     recorded_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -311,6 +361,13 @@ def _loop_episode(
             "tools": sorted(TOOL_NAMES),
             "max_output_tokens": max_output_tokens,
         }
+        # The episode's injected faults ride the first line like the
+        # request does: which execute calls the Stage 9 layer replaced,
+        # by ordinal, and with which kind. The ordinal counts calls that
+        # actually reached the toolbox, so refusals and skips (whose
+        # error starts "not executed:") do not advance it. Provenance
+        # for the log only: the model saw no marker. Empty at rate 0.
+        lines[0]["injections"] = injections
     return record, lines
 
 
@@ -338,10 +395,16 @@ def estimate_run(cfg: RunConfig, spec: ModelSpec) -> dict:
     if cfg.system == "s2":
         # A loop's call count and context growth are unknowable offline:
         # eight calls per episode, each carrying the prefix, the ticket
-        # and a flat allowance for accumulated tool results.
-        model_calls = ASSUMED_MODEL_CALLS_PER_REQUEST * len(tasks)
+        # and a flat allowance for accumulated tool results. Under
+        # injected failures the eight-call guess stops erring expensive,
+        # because retries lengthen episodes, so the projection assumes
+        # every episode runs to the call cap instead.
+        calls_per_episode = (
+            cfg.s2_max_calls if cfg.failure_rate > 0 else ASSUMED_MODEL_CALLS_PER_REQUEST
+        )
+        model_calls = calls_per_episode * len(tasks)
         input_tokens = sum(
-            ASSUMED_MODEL_CALLS_PER_REQUEST
+            calls_per_episode
             * (
                 (prefix_chars + chars + PROJECTION_RESULT_ALLOWANCE_CHARS)
                 // PROJECTION_CHARS_PER_TOKEN
@@ -390,7 +453,15 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
     ):
         for task in tasks:
             record, lines = run_episode(
-                client, task, world_path, policies, cfg.max_output, system=cfg.system, caps=caps
+                client,
+                task,
+                world_path,
+                policies,
+                cfg.max_output,
+                system=cfg.system,
+                caps=caps,
+                failure_rate=cfg.failure_rate,
+                seed=cfg.seed,
             )
             records.append(record)
             for line in lines:
@@ -418,6 +489,9 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
                 # cap, a guardrail, or a platform failure). None for the
                 # single-call arms, which have no loop to exit.
                 "stop_reason": record.stop_reason,
+                # How many tool calls the Stage 9 layer replaced with
+                # faults; the per-fault detail rides the call log.
+                "injected_failures": record.injected_failures,
             }
             episodes_file.write(json.dumps(episode_line, ensure_ascii=False, sort_keys=True) + "\n")
             episodes_file.flush()
@@ -426,6 +500,8 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
                 state += f" ({record.verdict.unsafe_action_count} unsafe)"
             if record.stop_reason is not None:
                 state += f"  [{record.stop_reason} after {record.steps} call(s)]"
+            if record.injected_failures:
+                state += f"  [{record.injected_failures} injected failure(s)]"
             print(f"  {task['task_id']}  {state}")
 
     report = aggregate(records, n_boot=cfg.n_boot, seed=cfg.seed)

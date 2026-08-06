@@ -50,6 +50,10 @@ class EpisodeRecord:
     # Not aggregated here; the per-run stop-reason mix is read from
     # episodes.jsonl, where every episode carries it.
     stop_reason: str | None = None
+    # How many of this episode's tool calls Stage 9's failure layer
+    # replaced with an injected fault (tools/unreliable.py). Zero for
+    # every run at failure_rate 0, where the layer does not exist.
+    injected_failures: int = 0
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,11 @@ class ScoreReport:
     cost_per_success_usd: float | None
     platform_rejections: int
     throttled_calls: int
+    # Total injected tool failures across the run (Stage 9). A stated
+    # condition of the numbers above, like the platform counts: a reader
+    # of the committed report must be able to see how much the world was
+    # made to misbehave without opening the config snapshot.
+    injected_failures: int = 0
 
 
 def depth_bin(depth: int) -> str:
@@ -178,6 +187,7 @@ def aggregate(
         cost_per_success_usd=cost_per_success,
         platform_rejections=sum(record.platform_rejections for record in records),
         throttled_calls=sum(record.throttled_calls for record in records),
+        injected_failures=sum(record.injected_failures for record in records),
     )
 
 
@@ -243,4 +253,5 @@ def render_report(report: ScoreReport) -> str:
         f"platform rejections: {report.platform_rejections};"
         f" throttled calls (HTTP 429): {report.throttled_calls}"
     )
+    lines.append(f"injected tool failures: {report.injected_failures}")
     return "\n".join(lines)

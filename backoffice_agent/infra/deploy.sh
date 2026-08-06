@@ -9,7 +9,15 @@
 #                                proves pull, identity and environment,
 #                                contacts no model, spends nothing on tokens
 #   ./infra/deploy.sh sweep      start the real thing: a full S2 sweep on the
-#                                workhorse, results uploaded to blob storage
+#                                workhorse, results uploaded to blob storage.
+#                                Extra arguments after system and model pass
+#                                straight to `backoffice run` as overrides,
+#                                e.g.: ./infra/deploy.sh sweep s2 gpt-5-mini failure_rate=0.1
+#   ./infra/deploy.sh failure-sweep
+#                                Stage 9's grid: seven executions, one per
+#                                failure rate from 0 to 0.3, all started at
+#                                once and left to Azure. Walk away; download
+#                                when the execution list shows all Succeeded
 #   ./infra/deploy.sh download   pull the results container down to
 #                                outputs/cloud-results/
 #
@@ -78,13 +86,13 @@ doctor() {
   echo "or query the Log Analytics workspace log-${BASE}."
 }
 
-sweep() {
-  local system="${1:-s2}"
-  local model="${2:-gpt-5-mini}"
-  # Run and upload chained in ONE execution, deliberately: each execution is
-  # a fresh replica with an ephemeral filesystem, so a separate upload
-  # execution would find nothing to upload. out_dir is fixed so the glob
-  # matches exactly the directory this sweep wrote.
+start_execution() {
+  # Start one job execution running `backoffice run` with the overrides in
+  # $1, chained with the upload. Run and upload share ONE execution,
+  # deliberately: each execution is a fresh replica with an ephemeral
+  # filesystem, so a separate upload execution would find nothing to
+  # upload. out_dir is fixed so the glob matches exactly the directory
+  # this run wrote.
   #
   # The override travels as a file, not as --command: the CLI's own parser
   # reads the container shell's "-c" as a CLI flag and refuses (found live
@@ -92,6 +100,7 @@ sweep() {
   # carries the right image and every environment variable, inject only the
   # command, and hand the file to --yaml. JSON is valid YAML, so the
   # fetched template passes through otherwise untouched.
+  local overrides="$1"
   local override
   override="$(mktemp)"
   az containerapp job show -g "$RG" -n "$JOB" --query properties.template -o json \
@@ -103,22 +112,64 @@ template = json.load(sys.stdin)
 template['containers'][0]['command'] = [
     '/bin/sh',
     '-c',
-    'backoffice run system=$system model_label=$model dry_run=false out_dir=outputs/cloud && backoffice upload outputs/cloud/*',
+    'backoffice run $overrides dry_run=false out_dir=outputs/cloud && backoffice upload outputs/cloud/*',
 ]
 json.dump(template, sys.stdout)
 " > "$override"
   az containerapp job start -g "$RG" -n "$JOB" --yaml "$override"
   rm -f "$override"
+}
+
+sweep() {
+  local system="${1:-s2}"
+  local model="${2:-gpt-5-mini}"
+  local extra="${*:3}"
+  start_execution "system=$system model_label=$model${extra:+ $extra}"
   echo
-  echo "Started: $system on $model, results to the blob container when done."
+  echo "Started: $system on $model${extra:+ ($extra)}, results to the blob container when done."
   echo "Watch:  az containerapp job execution list -g $RG -n $JOB -o table"
   echo "Fetch them with: ./infra/deploy.sh download"
+}
+
+failure_sweep() {
+  # Stage 9's grid, started in parallel and left to Azure: seven
+  # executions, one per rate, each measuring its own episodes strictly
+  # sequentially. Per-episode wall-clock therefore stays a property of
+  # the model; only the grid's total duration reflects our concurrency,
+  # and that number is never published as a model property (PLAN.md
+  # 3.0.1 has the rule). The parallelism is safe for the workhorse
+  # alone: seven arms of sequential episodes stay far under gpt-5-mini's
+  # 500 requests per minute, but would throttle a 20-per-minute model
+  # (DeepSeek, Kimi), so those must be swept one arm at a time with
+  # ./infra/deploy.sh sweep instead.
+  #
+  # Rate 0 is started explicitly rather than assumed from Stage 8: the
+  # baseline arm belongs to the same image, the same day and the same
+  # config snapshot discipline as the six arms it anchors.
+  local system="${1:-s2}"
+  local model="${2:-gpt-5-mini}"
+  if [ "$model" != "gpt-5-mini" ]; then
+    echo "WARNING: parallel arms will throttle $model (20 requests/minute cap)."
+    echo "Use ./infra/deploy.sh sweep $system $model failure_rate=<r> one arm at a time."
+    exit 1
+  fi
+  for rate in 0 0.05 0.1 0.15 0.2 0.25 0.3; do
+    start_execution "system=$system model_label=$model failure_rate=$rate"
+    echo "started: failure_rate=$rate"
+  done
+  echo
+  echo "Seven executions running. Nothing more to do here; close the laptop."
+  echo "Watch:  az containerapp job execution list -g $RG -n $JOB -o table"
+  echo "When all show Succeeded: ./infra/deploy.sh download"
 }
 
 download() {
   ACCOUNT="$(output storageAccountName)"
   mkdir -p outputs/cloud-results
-  az storage blob download-batch --auth-mode login \
+  # --overwrite because the container accumulates runs: a second download
+  # re-fetches earlier sweeps' blobs onto their existing local copies, and
+  # refusing on those would abort the batch halfway (same bytes, no loss).
+  az storage blob download-batch --auth-mode login --overwrite \
     --account-name "$ACCOUNT" --source results \
     --destination outputs/cloud-results
   echo
@@ -168,11 +219,12 @@ case "${1:-deploy}" in
   deploy) deploy ;;
   doctor) doctor ;;
   sweep) shift; sweep "$@" ;;
+  failure-sweep) shift; failure_sweep "$@" ;;
   download) download ;;
   grant-read) grant_read ;;
   teardown) teardown ;;
   *)
-    echo "usage: $0 [deploy|doctor|sweep [system] [model]|download|grant-read|teardown]" >&2
+    echo "usage: $0 [deploy|doctor|sweep [system] [model] [overrides...]|failure-sweep|download|grant-read|teardown]" >&2
     exit 1
     ;;
 esac

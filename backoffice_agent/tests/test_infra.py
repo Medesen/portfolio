@@ -69,6 +69,21 @@ def test_the_deploy_script_stops_on_first_failure() -> None:
     assert "set -euo pipefail" in DEPLOY
 
 
+def test_the_failure_grid_is_the_seven_pinned_rates() -> None:
+    """Stage 9's x-axis, stated once in the script that starts it. Rate 0
+    is in the loop deliberately: the baseline arm belongs to the same
+    image and the same day as the six arms it anchors."""
+    assert "for rate in 0 0.05 0.1 0.15 0.2 0.25 0.3; do" in DEPLOY
+
+
+def test_the_parallel_grid_is_for_the_workhorse_alone() -> None:
+    """Seven parallel arms sit far under gpt-5-mini's 500 requests per
+    minute but would throttle the 20-per-minute models, contaminating
+    the one timing metric that is otherwise clean, so the script refuses
+    rather than trusting a future operator to remember."""
+    assert 'if [ "$model" != "gpt-5-mini" ]; then' in DEPLOY
+
+
 def test_teardown_deletes_the_registry_and_nothing_wider() -> None:
     """ACR is the estate's only standing cost, so teardown removes exactly
     it. The resource group must never be the target: the AI resource and

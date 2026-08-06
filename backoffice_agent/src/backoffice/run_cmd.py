@@ -39,12 +39,24 @@ def resolve_model(label: str) -> ModelSpec:
     return spec
 
 
+def run_directory_name(cfg: RunConfig, label: str, stamp: str) -> str:
+    """The run directory's name. The failure rate joins it when it is a
+    condition of the run, for the same reason it is in the report: the
+    evidence must say what it is evidence of. It also keeps the seven
+    sweep arms collision-proof when cloud executions start within the
+    same second, since each arm's rate differs even if its stamp does not."""
+    condition = f"failure{cfg.failure_rate:g}-" if cfg.failure_rate > 0 else ""
+    return f"{cfg.system}-{label}-{condition}{stamp}"
+
+
 @config_command(RunConfig, config_path="configs", config_name="run")
 def main(cfg: RunConfig) -> None:
     spec = resolve_model(cfg.model_label)
     projection = estimate_run(cfg, spec)
     print(f"system            {cfg.system}")
     print(f"model             {spec.label} (deployment {spec.model_id})")
+    if cfg.failure_rate > 0:
+        print(f"failure rate      {cfg.failure_rate:g} injected per tool call (Stage 9 layer)")
     print("projection, arithmetic not measurement:")
     for key, value in projection.items():
         print(f"  {key:<24}{value}")
@@ -64,7 +76,7 @@ def main(cfg: RunConfig) -> None:
     settings = config.load_settings()
     client = build_client(spec, settings, timeout_s=CLIENT_TIMEOUT_S)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    run_dir = resolve_path(cfg.out_dir) / f"{cfg.system}-{spec.label}-{stamp}"
+    run_dir = resolve_path(cfg.out_dir) / run_directory_name(cfg, spec.label, stamp)
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "run.config.yaml").write_text(yaml.safe_dump(cfg.model_dump(), sort_keys=True))
 
