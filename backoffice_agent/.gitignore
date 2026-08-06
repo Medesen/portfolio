@@ -55,3 +55,11 @@ outputs/bakeoff/*
 !outputs/runs/s0-gpt-5-mini-20260803-162741/
 !outputs/runs/s1-gpt-5-mini-20260803-164215/
 !outputs/runs/s2-gpt-5-mini-20260803-165245/
+# Stage 8's evidence: the first cloud sweep, run by the Container Apps job
+# keyless end to end on 2026-08-06 and downloaded from blob storage; the
+# path records the provenance. In-family with Stage 7's laptop repeats, and
+# the co-location finding (9.9s per episode against the laptop's 15.7 to
+# 20.2) lives in these files.
+!outputs/cloud-results/
+outputs/cloud-results/*
+!outputs/cloud-results/s2-gpt-5-mini-20260806-111909/
