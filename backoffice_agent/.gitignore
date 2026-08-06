@@ -78,3 +78,14 @@ outputs/cloud-results/*
 # The Stage 9 chart and its numbers, derived from the runs above and
 # rebuilt at any time with `make plot-failures`.
 !outputs/failure_sweep/
+# Stage 11's evidence: the two phantom-failure arms, run in parallel by
+# the cloud job on 2026-08-06 ($0.57 for both). The finding lives here:
+# told a refund timed out, the agent refunds twice in 63 of 67 lied-to
+# refund episodes with the guardrail off, never checking the order
+# first; the strict guardrail cuts that to 8, all via re-worded retries
+# it cannot see.
+!outputs/cloud-results/s2-gpt-5-mini-phantom-repeat999-20260806-194231/
+!outputs/cloud-results/s2-gpt-5-mini-phantom-repeat1-20260806-194234/
+# The Stage 11 table and its numbers, derived from the two arms above
+# and rebuilt at any time with `make report-idempotency`.
+!outputs/idempotency/
