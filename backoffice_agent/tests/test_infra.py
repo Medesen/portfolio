@@ -1,0 +1,82 @@
+"""The Stage 8 infrastructure files, pinned where an offline test can reach.
+
+Azure is not contacted here, matching test_job_image.py's stance on Docker:
+the suite stays fast and free of a cloud dependency, and the live checks are
+`az bicep build` (run at write time and by every deploy) plus the deploy
+itself. What a test CAN hold still is the decisions the no-secret story and
+the spend story lean on.
+"""
+
+from __future__ import annotations
+
+from backoffice import config
+
+BICEP = (config.PROJECT_ROOT / "infra" / "main.bicep").read_text()
+DEPLOY = (config.PROJECT_ROOT / "infra" / "deploy.sh").read_text()
+
+
+def test_a_failed_sweep_never_reruns_itself() -> None:
+    """replicaRetryLimit zero is the double-spend guard: rerunning a paid
+    sweep is an owner decision, made looking at the failure, never the
+    platform's."""
+    assert "replicaRetryLimit: 0" in BICEP
+
+
+def test_the_registry_has_no_password() -> None:
+    """The admin user is the password this design exists not to have; pulls
+    authenticate through the job identity's AcrPull grant instead."""
+    assert "adminUserEnabled: false" in BICEP
+
+
+def test_the_one_listkeys_exception_stays_singular() -> None:
+    """The environment's Log Analytics wiring is the design's only listKeys
+    call, stated as such in the template header. A second occurrence means
+    a key crept into the story somewhere new. Comments explaining the
+    exception do not count; code does."""
+    code = [line for line in BICEP.splitlines() if not line.strip().startswith("//")]
+    assert sum(line.count("listKeys") for line in code) == 1
+
+
+def test_the_job_authenticates_with_tokens_and_no_key_exists() -> None:
+    assert "AZURE_FOUNDRY_AUTH" in BICEP
+    assert "'token'" in BICEP
+    assert "AZURE_FOUNDRY_API_KEY" not in BICEP
+    assert "AZURE_FOUNDRY_API_KEY" not in DEPLOY
+
+
+def test_the_job_selects_its_user_assigned_identity() -> None:
+    """DefaultAzureCredential inside the job picks its identity from
+    AZURE_CLIENT_ID when the identity is user-assigned; without it the
+    credential chain probes for a system-assigned identity that does not
+    exist and the keyless story dies at runtime."""
+    assert "AZURE_CLIENT_ID" in BICEP
+
+
+def test_results_storage_is_private() -> None:
+    assert "allowBlobPublicAccess: false" in BICEP
+
+
+def test_the_sweep_uploads_in_the_same_execution_that_ran() -> None:
+    """Each job execution is a fresh replica with an ephemeral filesystem,
+    so run and upload must share one shell line; a separate upload
+    execution would find nothing."""
+    assert any(
+        "backoffice run" in line and "backoffice upload" in line for line in DEPLOY.splitlines()
+    )
+
+
+def test_the_deploy_script_stops_on_first_failure() -> None:
+    assert "set -euo pipefail" in DEPLOY
+
+
+def test_teardown_deletes_the_registry_and_nothing_wider() -> None:
+    """ACR is the estate's only standing cost, so teardown removes exactly
+    it. The resource group must never be the target: the AI resource and
+    its model deployments live in the same group."""
+    assert "az acr delete" in DEPLOY
+    assert "az group delete" not in DEPLOY
+
+
+def test_house_style_reaches_the_infra_files() -> None:
+    assert "—" not in BICEP + DEPLOY  # no em-dashes anywhere
+    assert "\u2013" not in BICEP + DEPLOY  # no en-dashes either
