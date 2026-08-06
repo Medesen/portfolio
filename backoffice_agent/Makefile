@@ -1,5 +1,5 @@
-.PHONY: help setup test lint doctor data tasks smoke bakeoff plot-failures check-secrets \
-	hooks lock clean docker-build docker-doctor
+.PHONY: help setup test lint doctor data tasks smoke bakeoff plot-failures report-idempotency \
+	check-secrets hooks lock clean docker-build docker-doctor
 
 # Most targets run against a local virtual environment. The docker-* targets
 # build and exercise the Stage 8 job image. Every target that runs inside the
@@ -44,6 +44,9 @@ bakeoff: $(VENV)/bin/activate ## Project the bake-off's cost (dry; spending need
 
 plot-failures: $(VENV)/bin/activate ## Build the Stage 9 chart and CSV from downloaded sweep results
 	@$(PY) scripts/plot_failure_sweep.py
+
+report-idempotency: $(VENV)/bin/activate ## Build the Stage 11 table and CSV from downloaded sweep results
+	@$(PY) scripts/report_idempotency.py
 
 test: $(VENV)/bin/activate ## Run the test suite
 	$(VENV)/bin/pytest tests/ -v

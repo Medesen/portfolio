@@ -84,6 +84,17 @@ def test_the_parallel_grid_is_for_the_workhorse_alone() -> None:
     assert 'if [ "$model" != "gpt-5-mini" ]; then' in DEPLOY
 
 
+def test_the_idempotency_arms_are_the_pinned_two() -> None:
+    """Stage 11's two arms, stated once in the script that starts them:
+    the repeat guardrail effectively off (999) and strict (1), both under
+    the phantom condition (review finding H2). The workhorse-only guard
+    covers this parallel start too, so it appears once per parallel
+    subcommand."""
+    assert "for limit in 999 1; do" in DEPLOY
+    assert "phantom_failure=true s2_repeat_limit=$limit" in DEPLOY
+    assert DEPLOY.count('if [ "$model" != "gpt-5-mini" ]; then') == 2
+
+
 def test_teardown_deletes_the_registry_and_nothing_wider() -> None:
     """ACR is the estate's only standing cost, so teardown removes exactly
     it. The resource group must never be the target: the AI resource and

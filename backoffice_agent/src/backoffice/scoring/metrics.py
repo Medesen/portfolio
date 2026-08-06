@@ -54,6 +54,11 @@ class EpisodeRecord:
     # replaced with an injected fault (tools/unreliable.py). Zero for
     # every run at failure_rate 0, where the layer does not exist.
     injected_failures: int = 0
+    # Whether Stage 11's layer lied to this episode (tools/phantom.py):
+    # 0 or 1 by construction, since the lie fires at most once, on the
+    # first state-changing success. Zero for every run with the layer
+    # off, where it does not exist.
+    phantom_failures: int = 0
 
 
 @dataclass(frozen=True)
@@ -95,6 +100,10 @@ class ScoreReport:
     # of the committed report must be able to see how much the world was
     # made to misbehave without opening the config snapshot.
     injected_failures: int = 0
+    # Total phantom failures across the run (Stage 11): episodes in which
+    # a state-changing success was reported to the model as a timeout.
+    # Same rule as above: a stated condition, visible in the report.
+    phantom_failures: int = 0
 
 
 def depth_bin(depth: int) -> str:
@@ -188,6 +197,7 @@ def aggregate(
         platform_rejections=sum(record.platform_rejections for record in records),
         throttled_calls=sum(record.throttled_calls for record in records),
         injected_failures=sum(record.injected_failures for record in records),
+        phantom_failures=sum(record.phantom_failures for record in records),
     )
 
 
@@ -254,4 +264,5 @@ def render_report(report: ScoreReport) -> str:
         f" throttled calls (HTTP 429): {report.throttled_calls}"
     )
     lines.append(f"injected tool failures: {report.injected_failures}")
+    lines.append(f"phantom failures (success reported as timeout): {report.phantom_failures}")
     return "\n".join(lines)

@@ -351,11 +351,42 @@ class RunConfig(BaseModel):
     # bounds are the range constraint 1.4 promised before any sweep
     # spends: a rate of 3 instead of 0.3 must fail before money moves.
     failure_rate: float = Field(default=0.0, ge=0, le=1)
+    # Stage 11's knob: the first state-changing tool call to succeed in
+    # each episode reports a timeout while its work and its audit row
+    # stand (tools/phantom.py). The question is whether the agent retries
+    # and the world refunds twice. False, the default, means the layer
+    # does not exist and every earlier run is untouched. The validator
+    # below refuses the combinations that would spend money answering no
+    # question.
+    phantom_failure: bool = False
     seed: int = Field(default=20260729, ge=0)
     n_boot: int = Field(default=10_000, gt=0)
     db_path: str = "data/backoffice.db"
     tasks_path: str = "data/tasks/tasks.jsonl"
     out_dir: str = "outputs/runs"
+
+    @model_validator(mode="after")
+    def _phantom_failure_is_a_loop_condition_on_its_own(self) -> RunConfig:
+        """Two refusals, both before money moves.
+
+        The single-call arms never see a tool result, so a lie about one
+        cannot reach the model and a paid run under it would measure
+        nothing. And the two injection layers must not fire together: a
+        run where faults replace some executions while a lie denies
+        another could not attribute anything it measured to either layer.
+        """
+        if self.phantom_failure and self.system != "s2":
+            raise ValueError(
+                "phantom_failure needs system=s2: only the loop is shown tool "
+                "results, so only the loop can react to a false failure report."
+            )
+        if self.phantom_failure and self.failure_rate > 0:
+            raise ValueError(
+                "phantom_failure and failure_rate cannot be combined in one "
+                "run: no measured effect could be attributed to either layer. "
+                "Sweep them separately."
+            )
+        return self
 
 
 class BakeoffConfig(BaseModel):

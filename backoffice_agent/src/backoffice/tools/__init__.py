@@ -21,6 +21,7 @@ the actions audit table, mechanically, whatever the model intended. That
 table is how the scorer sees approvals, escalations and clarifications.
 """
 
+from backoffice.tools.phantom import PhantomFailureToolbox
 from backoffice.tools.schemas import (
     CONTROL_TOOLS,
     READ_ONLY_TOOLS,
@@ -35,6 +36,7 @@ __all__ = [
     "READ_ONLY_TOOLS",
     "STATE_CHANGING_TOOLS",
     "TOOL_SPECS",
+    "PhantomFailureToolbox",
     "Toolbox",
     "UnreliableToolbox",
     "load_policies",

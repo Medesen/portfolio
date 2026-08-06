@@ -40,13 +40,20 @@ def resolve_model(label: str) -> ModelSpec:
 
 
 def run_directory_name(cfg: RunConfig, label: str, stamp: str) -> str:
-    """The run directory's name. The failure rate joins it when it is a
-    condition of the run, for the same reason it is in the report: the
-    evidence must say what it is evidence of. It also keeps the seven
+    """The run directory's name. An injection condition joins it when it
+    is a condition of the run, for the same reason it is in the report:
+    the evidence must say what it is evidence of. It also keeps parallel
     sweep arms collision-proof when cloud executions start within the
-    same second, since each arm's rate differs even if its stamp does not."""
-    condition = f"failure{cfg.failure_rate:g}-" if cfg.failure_rate > 0 else ""
-    return f"{cfg.system}-{label}-{condition}{stamp}"
+    same second, since each arm's condition differs even if its stamp
+    does not. The phantom marker carries the repeat limit because that
+    limit is what separates Stage 11's two arms."""
+    conditions = []
+    if cfg.failure_rate > 0:
+        conditions.append(f"failure{cfg.failure_rate:g}")
+    if cfg.phantom_failure:
+        conditions.append(f"phantom-repeat{cfg.s2_repeat_limit}")
+    marker = "".join(f"{condition}-" for condition in conditions)
+    return f"{cfg.system}-{label}-{marker}{stamp}"
 
 
 @config_command(RunConfig, config_path="configs", config_name="run")
@@ -57,6 +64,11 @@ def main(cfg: RunConfig) -> None:
     print(f"model             {spec.label} (deployment {spec.model_id})")
     if cfg.failure_rate > 0:
         print(f"failure rate      {cfg.failure_rate:g} injected per tool call (Stage 9 layer)")
+    if cfg.phantom_failure:
+        print(
+            "phantom failure   first state-changing success reports a timeout"
+            f" (Stage 11 layer); repeat limit {cfg.s2_repeat_limit}"
+        )
     print("projection, arithmetic not measurement:")
     for key, value in projection.items():
         print(f"  {key:<24}{value}")

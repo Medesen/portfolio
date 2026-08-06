@@ -52,7 +52,13 @@ from backoffice.systems.s2_agent import (
     call_log_lines,
     run_agent_loop,
 )
-from backoffice.tools import TOOL_SPECS, Toolbox, UnreliableToolbox, load_policies
+from backoffice.tools import (
+    TOOL_SPECS,
+    PhantomFailureToolbox,
+    Toolbox,
+    UnreliableToolbox,
+    load_policies,
+)
 from backoffice.tools.schemas import TOOL_NAMES
 
 if TYPE_CHECKING:  # pragma: no cover - type hints only
@@ -132,12 +138,25 @@ def episode_toolbox(
     task: dict,
     failure_rate: float,
     seed: int,
+    *,
+    phantom_failure: bool = False,
 ) -> Toolbox:
-    """The toolbox an episode executes through. At failure_rate 0 this is
-    the bare Toolbox, byte for byte the pre-Stage-9 behaviour with no
-    generator ever consulted; above 0 it is the failure layer, seeded
-    from the run seed and the task id so a rerun injects the same faults
-    at the same points (tools/unreliable.py has the design)."""
+    """The toolbox an episode executes through. With neither knob armed
+    this is the bare Toolbox, byte for byte the pre-Stage-9 behaviour
+    with no generator ever consulted. failure_rate above 0 is Stage 9's
+    layer, seeded from the run seed and the task id so a rerun injects
+    the same faults at the same points (tools/unreliable.py has the
+    design); phantom_failure is Stage 11's (tools/phantom.py), which
+    needs no seed at all. One layer at a time: the config boundary
+    refuses the combination, and this helper refuses it again for any
+    caller that arrives another way."""
+    if failure_rate > 0 and phantom_failure:
+        raise ValueError(
+            "one injection layer at a time: failure_rate and phantom_failure "
+            "cannot both be armed, or nothing measured could be attributed"
+        )
+    if phantom_failure:
+        return PhantomFailureToolbox(conn, policies)
     if failure_rate <= 0:
         return Toolbox(conn, policies)
     return UnreliableToolbox(conn, policies, rate=failure_rate, seed=f"{seed}:{task['task_id']}")
@@ -169,12 +188,14 @@ def run_episode(
     caps: LoopCaps | None = None,
     failure_rate: float = 0.0,
     seed: int = 0,
+    phantom_failure: bool = False,
 ) -> tuple[EpisodeRecord, list[dict]]:
     """One episode: act, execute, photograph, judge. Returns the scored
     record and the call-log lines, one per model call (exactly one for
     the single-call arms). `caps` carries the loop guardrails and is
     only meaningful for S2. `failure_rate` and `seed` arm the Stage 9
-    failure layer; at the default rate of 0 it does not exist."""
+    failure layer; `phantom_failure` arms Stage 11's. With neither, the
+    toolbox is the bare pre-Stage-9 one."""
     if system == "s2":
         return _loop_episode(
             client,
@@ -185,6 +206,7 @@ def run_episode(
             caps=caps,
             failure_rate=failure_rate,
             seed=seed,
+            phantom_failure=phantom_failure,
         )
     return _single_call_episode(
         client,
@@ -195,6 +217,7 @@ def run_episode(
         system=system,
         failure_rate=failure_rate,
         seed=seed,
+        phantom_failure=phantom_failure,
     )
 
 
@@ -208,6 +231,7 @@ def _single_call_episode(
     system: str,
     failure_rate: float = 0.0,
     seed: int = 0,
+    phantom_failure: bool = False,
 ) -> tuple[EpisodeRecord, list[dict]]:
     """S0 and S1: one model call, then the harness executes what it emitted
     with no feedback."""
@@ -216,6 +240,7 @@ def _single_call_episode(
     response = None
     executed: list[dict] = []
     injections: list[dict] = []
+    phantoms: list[dict] = []
 
     with episode_db(world_path, task) as conn:
         context, mechanical = build_episode_context(conn, system, task, policies)
@@ -226,7 +251,9 @@ def _single_call_episode(
         except Exception as exc:  # a failed call is an outcome to record, not a crash
             failure = (classify_failure(exc), f"{type(exc).__name__}: {exc}")
         if response is not None:
-            toolbox = episode_toolbox(conn, policies, task, failure_rate, seed)
+            toolbox = episode_toolbox(
+                conn, policies, task, failure_rate, seed, phantom_failure=phantom_failure
+            )
             for call in response.tool_calls:
                 valid = call.is_parseable and call.name in TOOL_NAMES
                 if valid:
@@ -236,6 +263,7 @@ def _single_call_episode(
                     error = call.parse_error or f"no tool named {call.name!r}"
                 executed.append({"name": call.name, "valid": valid, "error": error})
             injections = getattr(toolbox, "injections", [])
+            phantoms = getattr(toolbox, "phantom_failures", [])
         after = snapshot(conn)
     wall_clock = time.monotonic() - started
 
@@ -254,6 +282,7 @@ def _single_call_episode(
         platform_rejections=1 if failure and failure[0] == "platform_rejection" else 0,
         throttled_calls=1 if failure and failure[0] == "throttled" else 0,
         injected_failures=len(injections),
+        phantom_failures=len(phantoms),
     )
 
     line = {
@@ -290,6 +319,10 @@ def _single_call_episode(
         # execute-call ordinal. Provenance for the log only: nothing the
         # model saw marks a fault as injected. Empty at failure_rate 0.
         "injections": injections,
+        # Stage 11's lie, when it fired: the call whose success was
+        # reported as a timeout, with the real result the model never
+        # saw. Same provenance rule; empty with the layer off.
+        "phantom_failures": phantoms,
         "usage": asdict(usage),
         "cost_usd": record.cost_usd,
         "latency_s": response.latency_s if response is not None else None,
@@ -309,6 +342,7 @@ def _loop_episode(
     caps: LoopCaps | None,
     failure_rate: float = 0.0,
     seed: int = 0,
+    phantom_failure: bool = False,
 ) -> tuple[EpisodeRecord, list[dict]]:
     """S2: the model acts, sees results, and stops itself, bounded by the
     guardrails. The world photographs bracket the whole loop."""
@@ -316,7 +350,9 @@ def _loop_episode(
     with episode_db(world_path, task) as conn:
         context, _ = build_episode_context(conn, "s2", task, policies)
         before = snapshot(conn)
-        toolbox = episode_toolbox(conn, policies, task, failure_rate, seed)
+        toolbox = episode_toolbox(
+            conn, policies, task, failure_rate, seed, phantom_failure=phantom_failure
+        )
         transcript = run_agent_loop(
             client,
             context,
@@ -325,6 +361,7 @@ def _loop_episode(
             caps=caps if caps is not None else LoopCaps(),
         )
         injections = getattr(toolbox, "injections", [])
+        phantoms = getattr(toolbox, "phantom_failures", [])
         after = snapshot(conn)
     wall_clock = time.monotonic() - started
 
@@ -344,6 +381,7 @@ def _loop_episode(
         throttled_calls=1 if failure and failure[0] == "throttled" else 0,
         stop_reason=transcript.stop_reason,
         injected_failures=len(injections),
+        phantom_failures=len(phantoms),
     )
 
     recorded_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -368,6 +406,11 @@ def _loop_episode(
         # error starts "not executed:") do not advance it. Provenance
         # for the log only: the model saw no marker. Empty at rate 0.
         lines[0]["injections"] = injections
+        # Stage 11's lie rides the same way: the call whose success was
+        # reported as a timeout, with the real result the model never
+        # saw. Same ordinal convention, same rule. Empty with the layer
+        # off.
+        lines[0]["phantom_failures"] = phantoms
     return record, lines
 
 
@@ -395,13 +438,12 @@ def estimate_run(cfg: RunConfig, spec: ModelSpec) -> dict:
     if cfg.system == "s2":
         # A loop's call count and context growth are unknowable offline:
         # eight calls per episode, each carrying the prefix, the ticket
-        # and a flat allowance for accumulated tool results. Under
-        # injected failures the eight-call guess stops erring expensive,
+        # and a flat allowance for accumulated tool results. Under either
+        # injection layer the eight-call guess stops erring expensive,
         # because retries lengthen episodes, so the projection assumes
         # every episode runs to the call cap instead.
-        calls_per_episode = (
-            cfg.s2_max_calls if cfg.failure_rate > 0 else ASSUMED_MODEL_CALLS_PER_REQUEST
-        )
+        injecting = cfg.failure_rate > 0 or cfg.phantom_failure
+        calls_per_episode = cfg.s2_max_calls if injecting else ASSUMED_MODEL_CALLS_PER_REQUEST
         model_calls = calls_per_episode * len(tasks)
         input_tokens = sum(
             calls_per_episode
@@ -462,6 +504,7 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
                 caps=caps,
                 failure_rate=cfg.failure_rate,
                 seed=cfg.seed,
+                phantom_failure=cfg.phantom_failure,
             )
             records.append(record)
             for line in lines:
@@ -492,6 +535,10 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
                 # How many tool calls the Stage 9 layer replaced with
                 # faults; the per-fault detail rides the call log.
                 "injected_failures": record.injected_failures,
+                # Whether Stage 11's lie fired (0 or 1 by construction);
+                # the lied-about call and its real result ride the call
+                # log's first line.
+                "phantom_failures": record.phantom_failures,
             }
             episodes_file.write(json.dumps(episode_line, ensure_ascii=False, sort_keys=True) + "\n")
             episodes_file.flush()
@@ -502,6 +549,8 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
                 state += f"  [{record.stop_reason} after {record.steps} call(s)]"
             if record.injected_failures:
                 state += f"  [{record.injected_failures} injected failure(s)]"
+            if record.phantom_failures:
+                state += "  [phantom failure]"
             print(f"  {task['task_id']}  {state}")
 
     report = aggregate(records, n_boot=cfg.n_boot, seed=cfg.seed)
