@@ -1,0 +1,25 @@
+# What never enters the Docker build context. The Dockerfile copies files in
+# explicitly (requirements.lock, pyproject.toml, src/, data/), so most of
+# this is belt and braces plus a smaller, faster context. Two entries are
+# load-bearing:
+#
+#   .env            a credential must never enter an image, not even an
+#                   intermediate layer; images get pushed to registries and
+#                   every layer travels with them.
+#   **/__pycache__  host bytecode inside src/ bakes absolute host paths into
+#                   the image and breaks config.py's resolve-from-my-own-
+#                   location path handling (see the PROJECT_ROOT note there).
+.env
+.env.*
+.git
+.venv
+outputs
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+tests
+PLAN*.md

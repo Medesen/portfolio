@@ -1,11 +1,12 @@
-.PHONY: help setup test lint doctor data tasks smoke bakeoff check-secrets hooks lock clean
+.PHONY: help setup test lint doctor data tasks smoke bakeoff check-secrets hooks lock clean \
+	docker-build docker-doctor
 
-# Targets run against a local virtual environment rather than a container.
-# Docker arrives at Stage 13, together with the Azure job image. When it does,
-# every containerised target must list `build` as a prerequisite, or the
-# project silently tests whatever was in the tree at the last build and reports
-# green regardless. That was portfolio defect 6432866 and it hit all four
-# Docker projects at once.
+# Most targets run against a local virtual environment. The docker-* targets
+# build and exercise the Stage 8 job image. Every target that runs inside the
+# container lists docker-build as a prerequisite, or the project silently
+# tests whatever was in the tree at the last build and reports green
+# regardless. That was portfolio defect 6432866 and it hit all four Docker
+# projects at once.
 
 VENV := .venv
 PY := $(VENV)/bin/python
@@ -53,6 +54,12 @@ check-secrets: ## Scan every tracked file in the repo for anything credential-sh
 
 hooks: ## Install the pre-commit hook that blocks credentials (once per clone)
 	@./scripts/install_hooks.sh
+
+docker-build: ## Build the Stage 8 job image (tagged backoffice-agent)
+	docker build -t backoffice-agent .
+
+docker-doctor: docker-build ## Report the image's resolved configuration (contacts nothing)
+	docker run --rm backoffice-agent doctor
 
 lock: $(VENV)/bin/activate ## Regenerate requirements.lock from pyproject.toml (maintainer only)
 	# pip-tools 7.6 imports pip internals that pip 26 removed, so this target
