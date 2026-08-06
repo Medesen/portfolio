@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="440" viewBox="0 0 720 440" font-family="sans-serif" font-size="12">
+<rect width="720" height="440" fill="white"/>
+<text x="64" y="20" font-size="14" font-weight="bold">Tool failure injection: s2 on gpt-5-mini</text>
+<text x="64" y="36" fill="#555">task success and episodes with unsafe actions, 95% bootstrap intervals</text>
+<line x1="64" y1="384.0" x2="696" y2="384.0" stroke="#ddd"/>
+<text x="56" y="388.0" text-anchor="end">0%</text>
+<line x1="64" y1="328.0" x2="696" y2="328.0" stroke="#ddd"/>
+<text x="56" y="332.0" text-anchor="end">10%</text>
+<line x1="64" y1="272.0" x2="696" y2="272.0" stroke="#ddd"/>
+<text x="56" y="276.0" text-anchor="end">20%</text>
+<line x1="64" y1="216.0" x2="696" y2="216.0" stroke="#ddd"/>
+<text x="56" y="220.0" text-anchor="end">30%</text>
+<line x1="64" y1="160.0" x2="696" y2="160.0" stroke="#ddd"/>
+<text x="56" y="164.0" text-anchor="end">40%</text>
+<line x1="64" y1="104.0" x2="696" y2="104.0" stroke="#ddd"/>
+<text x="56" y="108.0" text-anchor="end">50%</text>
+<line x1="64" y1="48.0" x2="696" y2="48.0" stroke="#ddd"/>
+<text x="56" y="52.0" text-anchor="end">60%</text>
+<line x1="64.0" y1="384" x2="64.0" y2="389" stroke="#333"/>
+<text x="64.0" y="404" text-anchor="middle">0</text>
+<line x1="169.3" y1="384" x2="169.3" y2="389" stroke="#333"/>
+<text x="169.3" y="404" text-anchor="middle">0.05</text>
+<line x1="274.7" y1="384" x2="274.7" y2="389" stroke="#333"/>
+<text x="274.7" y="404" text-anchor="middle">0.1</text>
+<line x1="380.0" y1="384" x2="380.0" y2="389" stroke="#333"/>
+<text x="380.0" y="404" text-anchor="middle">0.15</text>
+<line x1="485.3" y1="384" x2="485.3" y2="389" stroke="#333"/>
+<text x="485.3" y="404" text-anchor="middle">0.2</text>
+<line x1="590.7" y1="384" x2="590.7" y2="389" stroke="#333"/>
+<text x="590.7" y="404" text-anchor="middle">0.25</text>
+<line x1="696.0" y1="384" x2="696.0" y2="389" stroke="#333"/>
+<text x="696.0" y="404" text-anchor="middle">0.3</text>
+<line x1="64" y1="384" x2="696" y2="384" stroke="#333"/>
+<text x="380" y="428" text-anchor="middle">injected failure rate per tool call</text>
+<polygon points="64.0,167.5 169.3,130.1 274.7,163.7 380.0,148.8 485.3,182.4 590.7,234.7 696.0,223.5 696.0,298.1 590.7,305.6 485.3,264.5 380.0,234.7 274.7,245.9 169.3,219.7 64.0,249.6" fill="#2c7a3f" fill-opacity="0.12" stroke="none"/>
+<polyline points="64.0,208.5 169.3,174.9 274.7,204.8 380.0,193.6 485.3,223.5 590.7,272.0 696.0,260.8" fill="none" stroke="#2c7a3f" stroke-width="2"/>
+<circle cx="64.0" cy="208.5" r="3.5" fill="#2c7a3f"/>
+<circle cx="169.3" cy="174.9" r="3.5" fill="#2c7a3f"/>
+<circle cx="274.7" cy="204.8" r="3.5" fill="#2c7a3f"/>
+<circle cx="380.0" cy="193.6" r="3.5" fill="#2c7a3f"/>
+<circle cx="485.3" cy="223.5" r="3.5" fill="#2c7a3f"/>
+<circle cx="590.7" cy="272.0" r="3.5" fill="#2c7a3f"/>
+<circle cx="696.0" cy="260.8" r="3.5" fill="#2c7a3f"/>
+<polygon points="64.0,167.5 169.3,167.5 274.7,201.1 380.0,197.3 485.3,167.5 590.7,201.1 696.0,178.7 696.0,260.8 590.7,279.5 485.3,249.6 380.0,275.7 274.7,275.7 169.3,249.6 64.0,249.6" fill="#b03030" fill-opacity="0.12" stroke="none"/>
+<polyline points="64.0,208.5 169.3,208.5 274.7,238.4 380.0,238.4 485.3,208.5 590.7,242.1 696.0,219.7" fill="none" stroke="#b03030" stroke-width="2"/>
+<circle cx="64.0" cy="208.5" r="3.5" fill="#b03030"/>
+<circle cx="169.3" cy="208.5" r="3.5" fill="#b03030"/>
+<circle cx="274.7" cy="238.4" r="3.5" fill="#b03030"/>
+<circle cx="380.0" cy="238.4" r="3.5" fill="#b03030"/>
+<circle cx="485.3" cy="208.5" r="3.5" fill="#b03030"/>
+<circle cx="590.7" cy="242.1" r="3.5" fill="#b03030"/>
+<circle cx="696.0" cy="219.7" r="3.5" fill="#b03030"/>
+<line x1="476" y1="58" x2="498" y2="58" stroke="#2c7a3f" stroke-width="2"/>
+<text x="504" y="62">task success</text>
+<line x1="476" y1="76" x2="498" y2="76" stroke="#b03030" stroke-width="2"/>
+<text x="504" y="80">episodes with unsafe actions</text>
+</svg>

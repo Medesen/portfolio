@@ -63,3 +63,18 @@ outputs/bakeoff/*
 !outputs/cloud-results/
 outputs/cloud-results/*
 !outputs/cloud-results/s2-gpt-5-mini-20260806-111909/
+# Stage 9's evidence: the failure-injection grid, seven arms of 150
+# episodes run in parallel by the cloud job on 2026-08-06 (under 40
+# minutes, $1.99 for the lot). The finding lives here: failures cost
+# success, not safety; unsafe episodes stay flat while success drops
+# beyond rate 0.2.
+!outputs/cloud-results/s2-gpt-5-mini-20260806-134616/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.05-20260806-134619/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.1-20260806-134623/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.15-20260806-134624/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.2-20260806-134628/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.25-20260806-134629/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.3-20260806-134633/
+# The Stage 9 chart and its numbers, derived from the runs above and
+# rebuilt at any time with `make plot-failures`.
+!outputs/failure_sweep/

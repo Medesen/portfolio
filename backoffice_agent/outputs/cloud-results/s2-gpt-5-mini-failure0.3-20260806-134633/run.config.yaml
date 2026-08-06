@@ -1,0 +1,17 @@
+db_path: data/backoffice.db
+dry_run: false
+failure_rate: 0.3
+limit: null
+max_output: 1024
+model_label: gpt-5-mini
+n_boot: 10000
+out_dir: outputs/cloud
+s2_malformed_limit: 3
+s2_max_calls: 12
+s2_max_seconds: 900.0
+s2_max_total: 100000
+s2_repeat_limit: 3
+seed: 20260729
+system: s2
+task_id: null
+tasks_path: data/tasks/tasks.jsonl
