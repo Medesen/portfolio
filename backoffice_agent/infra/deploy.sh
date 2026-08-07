@@ -242,9 +242,11 @@ teardown() {
   # per-GB workspace and the storage account all idle at effectively zero.
   # The registry's name derives deterministically from the resource group,
   # so a later ./infra/deploy.sh recreates it under the same name and
-  # repushes the image, and the untouched job works again. Never widen this
-  # to the resource group: the AI resource and its model deployments live
-  # there too.
+  # repushes the image, and the untouched job works again. Never widen THIS
+  # command to the resource group: the AI resource and its model deployments
+  # live there too, and mid-project the estate must stay ready. The one
+  # group-wide deletion is `decommission` below, for the end of the project
+  # and nothing earlier.
   REGISTRY="$(output registryName)"
   read -r -p "Delete registry $REGISTRY (the estate's only standing cost)? [y/N] " answer
   if [ "$answer" != "y" ]; then
@@ -257,6 +259,44 @@ teardown() {
   echo "To run cloud sweeps again: ./infra/deploy.sh   (recreates it, repushes the image)"
 }
 
+decommission() {
+  # END OF PROJECT ONLY: the clean sheet, and the widest thing this script
+  # can do. Deletes the ENTIRE resource group and everything in it (the AI
+  # resource and its model deployments with their quota reservations, the
+  # storage account and its blobs, the workspace, the environment, the job,
+  # the identity, and the registry if one exists), then purges the
+  # soft-deleted AI account: AI accounts linger, recoverable and free of
+  # charge, in a subscription-level bin until their retention window ends,
+  # and the purge empties that bin now so the clean sheet is immediate
+  # rather than eventual. Afterwards nothing of this project remains on
+  # Azure and nothing can bill, however small.
+  #
+  # Run this once, after the project is finished and pushed to GitHub.
+  # Until that day, `teardown` (registry only) is the command you want.
+  # Recreating the estate after decommission needs `az group create -g
+  # rg-backoffice-agent -l swedencentral` first, then ./infra/deploy.sh;
+  # every published number is committed in git either way.
+  echo "END OF PROJECT ONLY. This deletes the ENTIRE resource group $RG:"
+  az resource list -g "$RG" --query "[].name" -o tsv | sed 's/^/  - /'
+  echo
+  if [ -n "$(git log --oneline '@{u}..HEAD' 2>/dev/null)" ]; then
+    echo "WARNING: this branch has commits its remote does not. The plan says"
+    echo "decommission only after everything is pushed to GitHub."
+    echo
+  fi
+  read -r -p "Type the resource group name ($RG) to confirm: " answer
+  if [ "$answer" != "$RG" ]; then
+    echo "Left alone."
+    exit 0
+  fi
+  az group delete --name "$RG"
+  az cognitiveservices account purge -l swedencentral -g "$RG" -n "$BASE" \
+    || echo "(purge reported an error; the soft-deleted account may already be gone)"
+  echo
+  echo "Decommissioned. Nothing of this project remains on Azure, and nothing bills."
+  echo "The subscription and its budget alerts remain; both are free."
+}
+
 case "${1:-deploy}" in
   deploy) deploy ;;
   doctor) doctor ;;
@@ -266,8 +306,9 @@ case "${1:-deploy}" in
   download) download ;;
   grant-read) grant_read ;;
   teardown) teardown ;;
+  decommission) decommission ;;
   *)
-    echo "usage: $0 [deploy|doctor|sweep [system] [model] [overrides...]|failure-sweep|idempotency-sweep|download|grant-read|teardown]" >&2
+    echo "usage: $0 [deploy|doctor|sweep [system] [model] [overrides...]|failure-sweep|idempotency-sweep|download|grant-read|teardown|decommission]" >&2
     exit 1
     ;;
 esac

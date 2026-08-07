@@ -96,11 +96,27 @@ def test_the_idempotency_arms_are_the_pinned_two() -> None:
 
 
 def test_teardown_deletes_the_registry_and_nothing_wider() -> None:
-    """ACR is the estate's only standing cost, so teardown removes exactly
-    it. The resource group must never be the target: the AI resource and
-    its model deployments live in the same group."""
-    assert "az acr delete" in DEPLOY
-    assert "az group delete" not in DEPLOY
+    """teardown is the mid-project cost stop: exactly the registry, never
+    the group, because the AI resource and its deployments live there and
+    the estate must stay ready for the next sweep. The one group-wide
+    deletion is decommission, pinned separately below."""
+    body = DEPLOY.split("teardown() {")[1].split("\n}")[0]
+    assert "az acr delete" in body
+    assert "az group delete" not in body
+
+
+def test_decommission_is_the_only_group_delete_and_demands_the_name() -> None:
+    """The end-of-project clean sheet (owner's request, 2026-08-06): the
+    script's single `az group delete` lives in decommission alone, behind
+    a typed-resource-group-name confirmation on top of az's own prompt,
+    and it purges the soft-deleted AI account afterwards so nothing of
+    the project lingers in any recycle bin."""
+    assert DEPLOY.count("az group delete") == 1
+    body = DEPLOY.split("decommission() {")[1].split("\n}")[0]
+    assert "az group delete" in body
+    assert "Type the resource group name" in body
+    assert '[ "$answer" != "$RG" ]' in body
+    assert "cognitiveservices account purge" in body
 
 
 def test_house_style_reaches_the_infra_files() -> None:
