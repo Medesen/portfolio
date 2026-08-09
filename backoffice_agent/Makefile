@@ -1,5 +1,5 @@
 .PHONY: help setup test lint doctor data tasks smoke bakeoff plot-failures report-idempotency \
-	report-ladder render-trace retrieval-deps check-secrets check-readme hooks lock clean \
+	report-ladder report-headline render-trace retrieval-deps check-secrets check-readme hooks lock clean \
 	docker-build docker-doctor
 
 # Most targets run against a local virtual environment. The docker-* targets
@@ -54,6 +54,9 @@ report-ladder: $(VENV)/bin/activate ## Build the Stage 12 model-ladder table and
 
 render-trace: $(VENV)/bin/activate ## Rebuild the committed trace page from committed evidence (byte-identical)
 	@$(PY) scripts/render_trace.py
+
+report-headline: $(VENV)/bin/activate ## Rebuild the Stage 7 paired headline table from committed runs
+	@$(PY) scripts/report_headline.py
 
 retrieval-deps: $(VENV)/bin/activate ## Install the [retrieval] extra for the Stage 12 semantic arm (CPU torch)
 	# The CPU wheel index keeps torch to a few hundred megabytes; on Linux

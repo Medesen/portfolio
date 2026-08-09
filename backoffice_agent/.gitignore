@@ -113,3 +113,8 @@ outputs/cloud-results/*
 # byte-identical, and a test holds the committed page to the committed
 # evidence.
 !outputs/trace/
+# The Stage 7 headline as a committed artifact: each S2 repeat paired
+# against its same-afternoon S0 and S1, plus the dev-model pair, with
+# the seeded bootstrap intervals the README quotes. Rebuilt at any time
+# with `make report-headline`; the rebuild is byte-identical.
+!outputs/headline/
