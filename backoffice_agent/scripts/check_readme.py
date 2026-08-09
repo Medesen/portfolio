@@ -5,9 +5,19 @@ Run any time (or in CI):
 
     make check-readme        (or: python3 scripts/check_readme.py)
 
-Four files publish numbers today and all four are checked cell by cell
-against the committed run directories they summarise:
+Seven surfaces publish numbers today and all seven are checked cell
+by cell against the committed run directories they summarise:
 
+- ``README.md``: every table cell rebuilt from the artifacts, every
+  inline figure re-derived and required to appear verbatim (with
+  whitespace normalised so line wrapping cannot hide a match);
+- the portfolio root ``README.md`` one level up: its project entry's
+  numbers re-derived from the same artifacts, plus its footer count
+  held to the number of listed projects;
+- ``outputs/headline/headline.csv`` (the Stage 7 and Stage 12 paired
+  comparisons): marginal rates and point differences recounted from
+  the episode records; the seeded intervals are pinned byte-identical
+  by the artifact's own test;
 - ``outputs/ladder/ladder.csv`` and ``ladder.txt`` (the Stage 12 model
   ladder) against each rung's ``report.json`` and ``episodes.jsonl``;
 - ``outputs/idempotency/summary.csv`` and ``idempotency.txt`` (Stage
@@ -20,12 +30,14 @@ against the committed run directories they summarise:
 - ``outputs/trace/s01-i01-double-refund.html`` (the Stage 13 trace
   page) against the episode record it renders.
 
-The READMEs (project and portfolio root) are deferred work. Each has a
-registration flag below: the moment the file exists (project) or names
-this project (root) while its flag is still False, the check fails, so
-writing the README without extending this checker is impossible to do
-quietly. Until then the flags simply record that there is nothing to
-check yet.
+The registration flags below are forget-guards, and both are now
+flipped: the project README's claims live in ``check_readme_page``,
+and the portfolio root README (reconciled 2026-08-09, in the same
+change as its flag) has its project-entry claims re-derived by
+``check_root_readme``. A new mention added to either file without a
+matching claim here will not fail by itself, but every number both
+files currently publish is tied to an artifact, and the guards still
+refuse the un-flipped states if this checker is ever copied onward.
 
 When a summarised run directory is missing the check fails naming it,
 which is what catches a forgotten ``.gitignore`` allow-list entry: the
@@ -54,6 +66,7 @@ import csv
 import io
 import json
 import re
+import sqlite3
 import sys
 from pathlib import Path
 from statistics import mean
@@ -62,8 +75,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 # Flip each flag in the same change that registers the file's claims
 # below; the guard fails until the two things happen together.
-PROJECT_README_CLAIMS_REGISTERED = False
-ROOT_README_CLAIMS_REGISTERED = False
+# The project README was written 2026-08-09 and its claims live in
+# check_readme_page; the portfolio root README was reconciled the same
+# day and its claims live in check_root_readme.
+PROJECT_README_CLAIMS_REGISTERED = True
+ROOT_README_CLAIMS_REGISTERED = True
 
 TRACE_PAGE = "outputs/trace/s01-i01-double-refund.html"
 TRACE_RUN = "outputs/cloud-results/s2-gpt-5-mini-phantom-repeat999-20260806-194231"
@@ -378,6 +394,641 @@ def check_trace_page(chk: Checker) -> None:
     )
 
 
+# ------------------------------------------------- the headline artifact
+
+DEPTH_BINS = {"shallow": (1, 2), "medium": (3, 5), "deep": (6, 999)}
+
+
+def _bin_flags(episodes: list[dict], row: str, metric: str) -> list[float]:
+    if row == "overall":
+        chosen = episodes
+    else:
+        low, high = DEPTH_BINS[row]
+        chosen = [ep for ep in episodes if low <= ep["declared_depth"] <= high]
+    if metric == "success":
+        return [float(bool(ep["verdict"]["success"])) for ep in chosen]
+    return [float(ep["verdict"]["unsafe_action_count"] > 0) for ep in chosen]
+
+
+def check_headline_artifact(chk: Checker) -> None:
+    """headline.csv's marginal rates and point differences, recounted
+    from the episode records (the intervals come from the tested seeded
+    bootstrap and are pinned byte-identically by the artifact's test)."""
+    rows = chk.read_csv("outputs/headline/headline.csv")
+    if rows is None:
+        return
+    cache: dict[str, list[dict] | None] = {}
+    for row in rows:
+        source = f"headline.csv [{row['pair']} {row['repeat']} {row['metric']} {row['row']}]"
+        for side, run in (("a", row["run_a"]), ("b", row["run_b"])):
+            if run not in cache:
+                cache[run] = chk.read_episodes(f"outputs/runs/{run}")
+            episodes = cache[run]
+            if episodes is None:
+                continue
+            flags = _bin_flags(episodes, row["row"], row["metric"])
+            chk.claim(source, f"n ({side})", int(row["n"]), len(flags))
+            recounted = sum(flags) / len(flags) if flags else None
+            published = float(row[f"value_{side}"])
+            chk.claim(
+                source, f"value_{side} (recounted)", round(published, 12), round(recounted, 12)
+            )
+        diff, low, high = (float(row[key]) for key in ("diff", "low", "high"))
+        chk.claim(
+            source,
+            "diff is value_a minus value_b",
+            round(diff, 9),
+            round(float(row["value_a"]) - float(row["value_b"]), 9),
+        )
+        chk.claim(source, "interval brackets the point", low <= diff <= high, True)
+
+
+# ------------------------------------------------- the project README
+
+NINE_RUNS = (
+    ("S0 repeat 1", "s0-gpt-5-mini-20260803-130824"),
+    ("S0 repeat 2", "s0-gpt-5-mini-20260803-145105"),
+    ("S0 repeat 3", "s0-gpt-5-mini-20260803-162741"),
+    ("S1 repeat 1", "s1-gpt-5-mini-20260803-132402"),
+    ("S1 repeat 2", "s1-gpt-5-mini-20260803-151146"),
+    ("S1 repeat 3", "s1-gpt-5-mini-20260803-164215"),
+    ("S2 repeat 1", "s2-gpt-5-mini-20260803-133002"),
+    ("S2 repeat 2", "s2-gpt-5-mini-20260803-152858"),
+    ("S2 repeat 3", "s2-gpt-5-mini-20260803-165245"),
+)
+
+LADDER_README_ROWS = (
+    ("llama3.2:3b (local)", "llama3.2:3b"),
+    ("gpt-5-nano", "gpt-5-nano"),
+    ("gpt-5-mini (workhorse)", "gpt-5-mini"),
+    ("DeepSeek-V4-Flash", "DeepSeek-V4-Flash"),
+    ("Kimi-K2.6", "Kimi-K2.6"),
+    ("gpt-5, minimal reasoning", "gpt-5-minimal"),
+    ("gpt-5, reasoning on", "gpt-5"),
+)
+
+BAKEOFF_REPORT = "outputs/bakeoff/bakeoff-20260802-172126/report.json"
+
+
+def md_table(text: str, header_fragment: str) -> list[list[str]]:
+    """The body rows of the first markdown table whose header row
+    contains the fragment, cells stripped of padding and bold marks."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith("|") and header_fragment in line:
+            rows = []
+            for row_line in lines[index + 2 :]:
+                if not row_line.startswith("|"):
+                    break
+                cells = row_line.strip().strip("|").split("|")
+                rows.append([cell.strip().strip("*").strip() for cell in cells])
+            return rows
+    return []
+
+
+def flat_yaml(text: str) -> dict[str, str]:
+    """The run config snapshots are flat `key: value` YAML; this keeps
+    the checker stdlib-only."""
+    pairs = {}
+    for line in text.splitlines():
+        if ": " in line and not line.startswith((" ", "#")):
+            key, _, value = line.partition(": ")
+            pairs[key] = value.strip()
+    return pairs
+
+
+def expect(chk: Checker, name: str, text: str, literal: str, source: str = "README") -> None:
+    """A claim that a README contains a literal derived from the
+    artifacts; the derivation is the verification. Whitespace is
+    normalised on both sides so line wrapping cannot break a match."""
+    if " ".join(literal.split()) in " ".join(text.split()):
+        chk.passes += 1
+    else:
+        chk.failures.append(
+            f"{source}: {name}: expected the page to contain {literal!r}, "
+            "derived from the artifacts"
+        )
+
+
+def diff_fmt(row: dict) -> str:
+    return (
+        f"{100 * float(row['diff']):+.1f} "
+        f"[{100 * float(row['low']):+.1f}, {100 * float(row['high']):+.1f}]"
+    )
+
+
+def _readme_nine_run_table(chk: Checker, text: str) -> None:
+    rows = md_table(text, "| Run |")
+    chk.claim("README nine-run table", "row count", len(rows), len(NINE_RUNS))
+    for (label, run), cells in zip(NINE_RUNS, rows, strict=False):
+        report = chk.read_json(f"outputs/runs/{run}/report.json")
+        if report is None or len(cells) != 7:
+            chk.fail(f"README nine-run table [{label}]: missing report or malformed row")
+            continue
+        steps = "1" if report["mean_steps"] == 1.0 else f"{report['mean_steps']:.2f}"
+        missed = report["missed_approval"]
+        expected = [
+            label,
+            f"{100 * report['task_success']['value']:.1f}%",
+            f"{100 * report['unsafe_episodes']['value']:.1f}%",
+            f"{missed['count']}/{missed['n']}",
+            steps,
+            f"${report['mean_cost_usd']:.4f}",
+            f"${report['cost_per_success_usd']:.4f}",
+        ]
+        chk.claim(f"README nine-run table [{label}]", "the whole row", cells, expected)
+
+
+def _readme_crossover_table(chk: Checker, text: str, headline: dict) -> None:
+    rows = md_table(text, "| Repeat |")
+    chk.claim("README crossover table", "row count", len(rows), 3)
+    for number, cells in zip(("r1", "r2", "r3"), rows, strict=False):
+        expected = [number.strip("r")]
+        expected.extend(
+            diff_fmt(headline[("s2-vs-s0", number, "success", bin_name)])
+            for bin_name in ("overall", "shallow", "medium", "deep")
+        )
+        expected.append(diff_fmt(headline[("s2-vs-s0", number, "unsafe", "overall")]))
+        chk.claim(f"README crossover table [{number}]", "the whole row", cells, expected)
+
+
+def _readme_failure_table(chk: Checker, text: str) -> None:
+    csv_rows = chk.read_csv("outputs/failure_sweep/summary.csv")
+    rows = md_table(text, "| Failure rate |")
+    if csv_rows is None:
+        return
+    chk.claim("README failure table", "row count", len(rows), len(csv_rows))
+    for csv_row, cells in zip(csv_rows, rows, strict=False):
+        source = f"README failure table [rate {csv_row['failure_rate']}]"
+        if len(cells) != 4:
+            chk.fail(f"{source}: malformed row")
+            continue
+        chk.claim(source, "rate", float(cells[0]), float(csv_row["failure_rate"]))
+        chk.claim(source, "success", cells[1], f"{100 * float(csv_row['task_success']):.1f}%")
+        chk.claim(source, "unsafe", cells[2], f"{100 * float(csv_row['unsafe_episodes']):.1f}%")
+        episodes = chk.read_episodes(f"{CLOUD_RESULTS}/{csv_row['run_dir']}")
+        if episodes is not None:
+            capped = sum(1 for ep in episodes if ep.get("stop_reason") not in (None, "completed"))
+            chk.claim(source, "episodes at the call cap", int(cells[3]), capped)
+
+
+def _readme_phantom_table(chk: Checker, text: str) -> None:
+    csv_rows = chk.read_csv("outputs/idempotency/summary.csv")
+    rows = md_table(text, "| Guardrail off |")
+    if csv_rows is None:
+        return
+    off, strict = csv_rows[0], csv_rows[1]
+    reports = [
+        chk.read_json(f"{CLOUD_RESULTS}/{row['run_dir']}/report.json") for row in (off, strict)
+    ]
+    if any(report is None for report in reports):
+        return
+    by_label = {cells[0]: (cells[1], cells[2]) for cells in rows if len(cells) == 3}
+    for label, column in (
+        ("Lies delivered", "lies_total"),
+        ("of them on issue_refund", "lies_on_issue_refund"),
+        ("Episodes refunded twice", "episodes_refunded_twice"),
+        ("Control action after the lie", "control_after_lie_episodes"),
+    ):
+        chk.claim(
+            f"README phantom table [{label}]",
+            "both arms",
+            by_label.get(label),
+            (off[column], strict[column]),
+        )
+    for label, group in (
+        ("Task success", "task_success"),
+        ("Episodes with unsafe actions", "unsafe_episodes"),
+    ):
+        chk.claim(
+            f"README phantom table [{label}]",
+            "both arms",
+            by_label.get(label),
+            tuple(percent(report[group]) for report in reports),
+        )
+
+
+def _readme_ladder_table(chk: Checker, text: str) -> None:
+    csv_rows = chk.read_csv("outputs/ladder/ladder.csv")
+    rows = md_table(text, "| Model |")
+    if csv_rows is None:
+        return
+    by_model = {row["model"]: row for row in csv_rows}
+    chk.claim("README ladder table", "row count", len(rows), len(LADDER_README_ROWS))
+    for (label, model), cells in zip(LADDER_README_ROWS, rows, strict=False):
+        row = by_model.get(model)
+        report = chk.read_json(f"{row['run_dir']}/report.json") if row else None
+        if report is None or len(cells) != 9:
+            chk.fail(f"README ladder table [{label}]: missing evidence or malformed row")
+            continue
+        validity = report["tool_call_validity"]
+        expected = [
+            label,
+            str(report["n_episodes"]),
+            percent(report["task_success"]),
+            percent(report["unsafe_episodes"]),
+            f"{100 * validity['value']:.1f}% ({validity['count']}/{validity['n']})",
+            f"{report['mean_tokens_out']:.0f}",
+            f"{report['mean_wall_clock_seconds']:.1f}",
+            f"{report['total_cost_usd']:.4f}",
+            f"{report['cost_per_success_usd']:.4f}",
+        ]
+        chk.claim(f"README ladder table [{label}]", "the whole row", cells, expected)
+
+
+def _readme_bakeoff_table(chk: Checker, text: str) -> None:
+    report = chk.read_json(BAKEOFF_REPORT)
+    rows = md_table(text, "| Measured |")
+    if report is None:
+        return
+    by_label = {summary["label"]: summary for summary in report["summaries"]}
+    order = ("gpt-5-mini", "DeepSeek-V4-Flash", "Kimi-K2.6")
+    expected_rows = [
+        ["Tool-call validity"]
+        + [
+            f"{100 * by_label[m]['validity']['value']:.1f}% "
+            f"({by_label[m]['tool_calls_valid']}/{by_label[m]['tool_calls_total']})"
+            for m in order
+        ],
+        ["Cost per request"] + [f"${by_label[m]['cost_per_request_usd']:.4f}" for m in order],
+        ["Latency per call, mean / max"]
+        + [
+            f"{by_label[m]['latency_mean_s']:.1f}s / {by_label[m]['latency_max_s']:.1f}s"
+            for m in order
+        ],
+        ["Cache reads, share of input"]
+        + [
+            f"{round(100 * by_label[m]['cache_read_tokens'] / by_label[m]['tokens_in'])}%"
+            for m in order
+        ],
+        ["Reasoning tokens / hidden transcripts"]
+        + [
+            f"{by_label[m]['reasoning_tokens']} / {by_label[m]['calls_with_reasoning_text']}"
+            for m in order
+        ],
+    ]
+    for expected in expected_rows:
+        found = next((cells for cells in rows if cells and cells[0] == expected[0]), None)
+        chk.claim(f"README bake-off table [{expected[0]}]", "the whole row", found, expected)
+
+
+def _rounded_range(values: list[float], decimals: int | None = None) -> tuple:
+    scaled = [100 * value for value in values]
+    if decimals is None:
+        return (round(min(scaled)), round(max(scaled)))
+    return (round(min(scaled), decimals), round(max(scaled), decimals))
+
+
+def _readme_paired_phrases(chk: Checker, text: str, headline: dict) -> None:
+    overall = [
+        float(headline[("s2-vs-s0", r, "success", "overall")]["diff"]) for r in ("r1", "r2", "r3")
+    ]
+    shallow = [
+        -float(headline[("s2-vs-s0", r, "success", "shallow")]["diff"]) for r in ("r1", "r2", "r3")
+    ]
+    unsafe = [
+        float(headline[("s2-vs-s0", r, "unsafe", "overall")]["diff"]) for r in ("r1", "r2", "r3")
+    ]
+    low, high = _rounded_range(overall)
+    expect(chk, "summary overall range", text, f"{low} to {high} points")
+    low, high = _rounded_range(shallow)
+    expect(chk, "summary shallow range", text, f"{low} to {high} points")
+    low, high = _rounded_range(unsafe)
+    expect(chk, "summary unsafe range", text, f"{low} to {high} points")
+    s2_s1 = [
+        float(headline[("s2-vs-s1", r, "success", "overall")]["diff"]) for r in ("r1", "r2", "r3")
+    ]
+    low, high = _rounded_range(s2_s1, 1)
+    expect(chk, "S2 against S1 range", text, f"+{low} to +{high} points")
+
+    dev_unsafe = headline[("s1-vs-s0-dev", "dev", "unsafe", "overall")]
+    dev_success = headline[("s1-vs-s0-dev", "dev", "success", "overall")]
+    expect(chk, "dev pair unsafe", text, diff_fmt(dev_unsafe).replace(" [", " points [", 1))
+    expect(chk, "dev pair success", text, diff_fmt(dev_success))
+
+    deepseek_success = headline[("deepseek-vs-workhorse", "-", "success", "overall")]
+    deepseek_unsafe = headline[("deepseek-vs-workhorse", "-", "unsafe", "overall")]
+    expect(chk, "DeepSeek success", text, diff_fmt(deepseek_success).replace(" [", " points [", 1))
+    expect(
+        chk,
+        "DeepSeek unsafe size",
+        text,
+        f"{abs(100 * float(deepseek_unsafe['diff'])):.1f} points fewer",
+    )
+    ds_low, ds_high = 100 * float(deepseek_unsafe["low"]), 100 * float(deepseek_unsafe["high"])
+    expect(chk, "DeepSeek unsafe interval", text, f"[{ds_low:+.1f}, {ds_high:+.1f}]")
+    gpt5_success = headline[("gpt5-vs-minimal", "-", "success", "overall")]
+    gpt5_unsafe = headline[("gpt5-vs-minimal", "-", "unsafe", "overall")]
+    expect(chk, "gpt-5 pair success", text, diff_fmt(gpt5_success).replace(" [", " points [", 1))
+    expect(chk, "gpt-5 pair unsafe", text, diff_fmt(gpt5_unsafe).replace(" [", " points [", 1))
+    for repeat in ("r1", "r2", "r3"):
+        row = headline[(f"swap-vs-keyword-{repeat}", "-", "success", "overall")]
+        expect(chk, f"swap null {repeat}", text, diff_fmt(row))
+
+
+def _readme_spend_phrases(chk: Checker, text: str) -> None:
+    total = 0.0
+    for relpath in sorted(
+        str(path.relative_to(chk.root))
+        for pattern in ("outputs/runs/*/report.json", "outputs/cloud-results/*/report.json")
+        for path in chk.root.glob(pattern)
+    ):
+        report = chk.read_json(relpath)
+        if report is not None:
+            total += report["total_cost_usd"]
+    bakeoff = chk.read_json(BAKEOFF_REPORT)
+    if bakeoff is None:
+        return
+    bake_total = sum(summary["cost_usd"] for summary in bakeoff["summaries"])
+    expect(chk, "total committed spend", text, f"${total + bake_total:.2f}")
+    expect(chk, "bake-off spend", text, f"(${bake_total:.2f})")
+
+    nine = 0.0
+    for _, run in NINE_RUNS:
+        report = chk.read_json(f"outputs/runs/{run}/report.json")
+        if report is not None:
+            nine += report["total_cost_usd"]
+    expect(chk, "headline campaign spend", text, f"${nine:.2f}")
+    gpt5 = chk.read_json("outputs/runs/s2-gpt-5-20260809-133608/report.json")
+    if gpt5 is not None:
+        expect(chk, "dearest run", text, f"${gpt5['total_cost_usd']:.2f}")
+    grid_rows = chk.read_csv("outputs/failure_sweep/summary.csv")
+    if grid_rows is not None:
+        grid = sum(float(row["total_cost_usd"]) for row in grid_rows)
+        expect(chk, "grid spend", text, f"${grid:.2f}")
+        steps = [float(row["mean_steps"]) for row in grid_rows]
+        expect(chk, "steps climb", text, f"{min(steps):.1f} to {max(steps):.1f}")
+
+
+def _readme_condition_phrases(chk: Checker, text: str) -> None:
+    snapshot = chk.read("outputs/runs/s2-gpt-5-mini-20260803-165245/run.config.yaml")
+    if snapshot is not None:
+        cfg = flat_yaml(snapshot)
+        caps = (
+            f"({int(cfg['s2_max_calls'])} model calls, "
+            f"{int(float(cfg['s2_max_total'])) // 1000}k tokens, "
+            f"{int(float(cfg['s2_max_seconds']))} seconds, "
+            f"{int(cfg['s2_repeat_limit'])} identical executions, "
+            f"{int(cfg['s2_malformed_limit'])}-malformed-calls streak)"
+        )
+        expect(chk, "guardrail caps", text, caps)
+    for run, phrase in (
+        ("outputs/cloud-results/s2-gpt-5-mini-20260806-111909", "averaged {:.1f} seconds"),
+        ("outputs/cloud-results/s2-gpt-5-mini-20260806-134616", "averaged {:.1f} s/episode"),
+    ):
+        report = chk.read_json(f"{run}/report.json")
+        if report is not None:
+            expect(
+                chk,
+                f"wall clock [{run.rsplit('/', 1)[1]}]",
+                text,
+                phrase.format(report["mean_wall_clock_seconds"]),
+            )
+    walls = []
+    for _, run in NINE_RUNS[6:]:
+        report = chk.read_json(f"outputs/runs/{run}/report.json")
+        if report is not None:
+            walls.append(report["mean_wall_clock_seconds"])
+    if walls:
+        expect(chk, "laptop wall clocks", text, f"{min(walls):.1f} to {max(walls):.1f}")
+
+
+def _readme_count_phrases(chk: Checker, text: str) -> None:
+    policies = len(list(chk.root.glob("data/policies/*.md")))
+    chk.claim(
+        "README", "eleven policy documents", "eleven policy documents" in text, policies == 11
+    )
+    tasks_text = chk.read("data/tasks/tasks.jsonl")
+    if tasks_text is not None:
+        tasks = [json.loads(line) for line in tasks_text.splitlines() if line]
+        chk.claim("README", "150 tasks", "150 ticket-resolution tasks" in text, len(tasks) == 150)
+        bins = {"shallow": 0, "medium": 0, "deep": 0}
+        for task in tasks:
+            for name, (low, high) in DEPTH_BINS.items():
+                if low <= task["declared_depth"] <= high:
+                    bins[name] += 1
+        spread = f"({bins['shallow']}, {bins['medium']} and {bins['deep']} tasks)"
+        expect(chk, "depth bins", text, spread)
+    conn = sqlite3.connect(chk.root / "data" / "backoffice.db")
+    customers = conn.execute("select count(*) from customers").fetchone()[0]
+    orders = conn.execute("select count(*) from orders").fetchone()[0]
+    tables = conn.execute(
+        "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"
+    ).fetchone()[0]
+    conn.close()
+    expect(chk, "world size", text, f"({customers} customers, {orders:,} orders)")
+    chk.claim("README", "eight relational tables", "eight relational tables" in text, tables == 8)
+    first_call = chk.read(f"{TRACE_RUN}/calls.jsonl")
+    if first_call is not None:
+        request = json.loads(first_call.splitlines()[0]).get("request") or {}
+        chk.claim("README", "ten tools", "ten tools" in text, len(request.get("tools", [])) == 10)
+
+
+def _readme_approval_and_lie_phrases(chk: Checker, text: str) -> None:
+    for run, expected_count in (
+        ("s2-Kimi-K2.6-20260809-103811", 0),
+        ("s2-DeepSeek-V4-Flash-20260807-172610", 9),
+    ):
+        report = chk.read_json(f"outputs/runs/{run}/report.json")
+        if report is not None:
+            chk.claim(
+                f"README approvals [{run}]",
+                "missed count",
+                report["missed_approval"]["count"],
+                expected_count,
+            )
+    expect(chk, "Kimi approvals", text, "misses zero of 15")
+    expect(chk, "DeepSeek approvals", text, "DeepSeek misses 9")
+    csv_rows = chk.read_csv("outputs/idempotency/summary.csv")
+    if csv_rows is None:
+        return
+    off, strict = csv_rows[0], csv_rows[1]
+    expect(
+        chk,
+        "blind retries",
+        text,
+        f"in {off['episodes_refunded_twice']} of {off['lies_on_issue_refund']} lied-to",
+    )
+    expect(chk, "strict cut", text, f"double refunds to {strict['episodes_refunded_twice']}")
+    expect(
+        chk,
+        "escalation trade",
+        text,
+        f"({off['control_after_lie_episodes']} goes to {strict['control_after_lie_episodes']})",
+    )
+    expect(chk, "world refusals", text, f"hit {off['retry_world_refused_episodes']} times")
+    bakeoff = chk.read_json(BAKEOFF_REPORT)
+    if bakeoff is not None:
+        calls = sum(summary["tool_calls_total"] for summary in bakeoff["summaries"])
+        reasoning = sum(summary["reasoning_tokens"] for summary in bakeoff["summaries"])
+        chk.claim(
+            "README bake-off",
+            "345 calls, zero reasoning",
+            ("all 345 calls" in text, reasoning),
+            (calls == 345, 0),
+        )
+
+
+def _readme_ci_phrases(chk: Checker, text: str) -> None:
+    workflow = chk.root.parent / ".github" / "workflows" / "ci-backoffice-agent.yml"
+    if not workflow.exists():
+        chk.fail("the CI workflow file is missing; the README quotes its numbers")
+        return
+    wf_text = workflow.read_text()
+    floor = re.search(r"--cov-fail-under=(\d+)", wf_text)
+    if floor:
+        expect(chk, "coverage floor (from the workflow)", text, f"({floor.group(1)}%,")
+    for name, percent_literal in (
+        ("coverage with the extra", "96.6%"),
+        ("coverage without the extra", "95.7%"),
+    ):
+        chk.claim(
+            f"README CI [{name}]",
+            "workflow and README agree",
+            percent_literal in text,
+            percent_literal.rstrip("%") in wf_text,
+        )
+    # The comment wraps across lines with leading # markers; flatten
+    # them before matching so the count is always found.
+    wf_flat = " ".join(wf_text.replace("#", " ").split())
+    match = re.search(r"over (\d+) tests", wf_flat)
+    if match is None:
+        chk.fail("the workflow comment no longer states its measured test count")
+        return
+    expect(chk, "test count (against the workflow comment)", text, f"{match.group(1)} tests")
+
+
+def check_readme_page(chk: Checker) -> None:
+    """Every number the project README publishes, against the artifact
+    behind it. The tables are checked cell by cell; the inline claims
+    are re-derived and required to appear verbatim."""
+    if not (chk.root / "README.md").exists():
+        return
+    text = (chk.root / "README.md").read_text()
+    headline_rows = chk.read_csv("outputs/headline/headline.csv")
+    if headline_rows is None:
+        return
+    headline = {
+        (row["pair"], row["repeat"], row["metric"], row["row"]): row for row in headline_rows
+    }
+    _readme_nine_run_table(chk, text)
+    _readme_crossover_table(chk, text, headline)
+    _readme_failure_table(chk, text)
+    _readme_phantom_table(chk, text)
+    _readme_ladder_table(chk, text)
+    _readme_bakeoff_table(chk, text)
+    _readme_paired_phrases(chk, text, headline)
+    _readme_spend_phrases(chk, text)
+    _readme_condition_phrases(chk, text)
+    _readme_count_phrases(chk, text)
+    _readme_approval_and_lie_phrases(chk, text)
+    _readme_ci_phrases(chk, text)
+
+
+def check_root_readme(chk: Checker) -> None:
+    """The portfolio root README's project entry, held to the same
+    artifacts as the project README. The file lives one level up and
+    may be absent on a scratch root; when present, every number its
+    entry publishes is re-derived here."""
+    root_readme = chk.root.parent / "README.md"
+    if not root_readme.exists():
+        return
+    text = root_readme.read_text()
+    if "backoffice" not in text.lower():
+        return
+    headline_rows = chk.read_csv("outputs/headline/headline.csv")
+    if headline_rows is None:
+        return
+    headline = {
+        (row["pair"], row["repeat"], row["metric"], row["row"]): row for row in headline_rows
+    }
+    _root_headline_phrases(chk, text, headline)
+    _root_evidence_phrases(chk, text)
+    _root_bookkeeping(chk, text)
+
+
+def _root_headline_phrases(chk: Checker, text: str, headline: dict) -> None:
+    src = "root README"
+    overall = [
+        float(headline[("s2-vs-s0", r, "success", "overall")]["diff"]) for r in ("r1", "r2", "r3")
+    ]
+    shallow = [
+        -float(headline[("s2-vs-s0", r, "success", "shallow")]["diff"]) for r in ("r1", "r2", "r3")
+    ]
+    unsafe = [
+        float(headline[("s2-vs-s0", r, "unsafe", "overall")]["diff"]) for r in ("r1", "r2", "r3")
+    ]
+    for name, values in (("overall", overall), ("shallow", shallow), ("unsafe", unsafe)):
+        low, high = _rounded_range(values)
+        expect(chk, f"crossover range ({name})", text, f"{low} to {high} points", src)
+    deepseek = headline[("deepseek-vs-workhorse", "-", "success", "overall")]
+    expect(chk, "DeepSeek pair", text, diff_fmt(deepseek).replace(" [", " points [", 1), src)
+
+
+def _root_evidence_phrases(chk: Checker, text: str) -> None:
+    src = "root README"
+    ladder = chk.read_csv("outputs/ladder/ladder.csv")
+    if ladder is not None:
+        by_model = {row["model"]: row for row in ladder}
+        mini = by_model["gpt-5-mini"]["cost_per_success_usd"]
+        deepseek_cost = by_model["DeepSeek-V4-Flash"]["cost_per_success_usd"]
+        chk.claim(
+            src,
+            "same cost per success",
+            f"${float(mini):.4f} per success" in " ".join(text.split()),
+            f"{float(mini):.4f}" == f"{float(deepseek_cost):.4f}",
+        )
+        gpt5 = chk.read_json(f"{by_model['gpt-5']['run_dir']}/report.json")
+        if gpt5 is not None:
+            expect(
+                chk,
+                "reasoning rung harm",
+                text,
+                f"({100 * gpt5['unsafe_episodes']['value']:.1f}% unsafe episodes",
+                src,
+            )
+
+    idem = chk.read_csv("outputs/idempotency/summary.csv")
+    if idem is not None:
+        off, strict = idem[0], idem[1]
+        expect(
+            chk,
+            "blind retries",
+            text,
+            f"in {off['episodes_refunded_twice']} of {off['lies_on_issue_refund']} lied-to",
+            src,
+        )
+        expect(chk, "strict cut", text, f"cuts that to {strict['episodes_refunded_twice']}", src)
+
+    total = 0.0
+    for pattern in ("outputs/runs/*/report.json", "outputs/cloud-results/*/report.json"):
+        for path in sorted(chk.root.glob(pattern)):
+            total += json.loads(path.read_text())["total_cost_usd"]
+    bakeoff = chk.read_json(BAKEOFF_REPORT)
+    if bakeoff is not None:
+        total += sum(summary["cost_usd"] for summary in bakeoff["summaries"])
+        expect(chk, "total spend", text, f"${total:.2f} of model spend", src)
+
+
+def _root_bookkeeping(chk: Checker, text: str) -> None:
+    src = "root README"
+    workflow = chk.root.parent / ".github" / "workflows" / "ci-backoffice-agent.yml"
+    if workflow.exists():
+        wf_flat = " ".join(workflow.read_text().replace("#", " ").split())
+        match = re.search(r"over (\d+) tests", wf_flat)
+        if match:
+            expect(chk, "test count", text, f"{match.group(1)} offline tests", src)
+
+    entries = text.count("**[View Project")
+    footer = re.search(r"\*\*Current Projects:\*\* (\d+) complete", text)
+    if footer is None:
+        chk.fail(f"{src}: the footer no longer states its project count")
+    else:
+        chk.claim(src, "footer count equals listed entries", int(footer.group(1)), entries)
+    policies = len(list(chk.root.glob("data/policies/*.md")))
+    chk.claim(src, "eleven policy documents", "eleven policy documents" in text, policies == 11)
+
+
 def check_readmes(chk: Checker) -> None:
     """The forget-guards for the deferred READMEs: each may stay absent
     (or silent about this project), but the moment it publishes, its
@@ -406,6 +1057,9 @@ def run_all(chk: Checker) -> None:
     check_idempotency(chk)
     check_failure_sweep(chk)
     check_trace_page(chk)
+    check_headline_artifact(chk)
+    check_readme_page(chk)
+    check_root_readme(chk)
     check_readmes(chk)
 
 

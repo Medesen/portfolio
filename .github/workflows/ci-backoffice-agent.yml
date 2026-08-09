@@ -73,7 +73,7 @@ jobs:
       # conditions, where the one real-model retrieval test skips
       # because the extra (CPU torch, sentence-transformers) is
       # deliberately not in the lock. Both measured 2026-08-09 over
-      # 415 tests. The floor sits just below so real regressions fail
+      # 425 tests. The floor sits just below so real regressions fail
       # while rounding noise does not; remeasure and raise it when the
       # suite grows.
       - name: Run the suite with the floor enforced

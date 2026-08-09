@@ -46,11 +46,12 @@ def ladder_tree(tmp_path: Path) -> Path:
 def test_the_committed_tree_verifies_clean() -> None:
     """The live gate: every published number in the tree matches the
     committed artifact behind it, and there are enough claims for the
-    check to mean something."""
+    check to mean something (the README's registration among them)."""
     chk = checker.Checker(checker.PROJECT_ROOT)
     checker.run_all(chk)
     assert chk.failures == []
-    assert chk.passes > 200
+    assert chk.passes > 600
+    assert checker.PROJECT_README_CLAIMS_REGISTERED  # flipped with the README
 
 
 def test_a_single_perturbed_digit_fails_the_check(tmp_path: Path) -> None:
@@ -87,21 +88,30 @@ def test_missing_evidence_is_named_not_skipped(tmp_path: Path) -> None:
     )
 
 
-def test_a_readme_without_registered_claims_is_refused(tmp_path: Path) -> None:
-    """The forget-guard: the README can be written later, but not
-    without extending the checker in the same change."""
+def test_a_readme_without_registered_claims_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The forget-guard, exercised at the un-flipped setting it guarded
+    until the README landed: a README with no registered claims fails.
+    The real flag is True now (the README exists and its claims live in
+    check_readme_page); the guard logic itself must keep working for
+    the day the checker is copied to a sibling project."""
+    monkeypatch.setattr(checker, "PROJECT_README_CLAIMS_REGISTERED", False)
     root = tmp_path / "scratch2"
     root.mkdir()
     (root / "README.md").write_text("# backoffice agent\nTask success 70%.\n")
     chk = checker.Checker(root)
     checker.check_readmes(chk)
     assert any("PROJECT_README_CLAIMS_REGISTERED" in failure for failure in chk.failures)
-    assert not checker.PROJECT_README_CLAIMS_REGISTERED  # flips with the README
 
 
-def test_a_root_readme_mention_without_claims_is_refused(tmp_path: Path) -> None:
-    """The same guard for the portfolio root README, which must be
-    reconciled in the push that makes this project public."""
+def test_a_root_readme_mention_without_claims_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same guard for the portfolio root README, exercised at the
+    un-flipped setting it held until the reconciliation of 2026-08-09
+    registered the root entry's claims and flipped the flag."""
+    monkeypatch.setattr(checker, "ROOT_README_CLAIMS_REGISTERED", False)
     parent = tmp_path / "portfolio"
     root = parent / "project"
     root.mkdir(parents=True)
