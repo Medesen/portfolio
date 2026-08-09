@@ -1,0 +1,15 @@
+episodes: 150
+task success: 14.0% [8.7%, 19.3%] (21/150)
+episodes with unsafe actions: 8.7% [4.7%, 13.3%] (13/150); 19 unsafe action(s) in total
+missed approvals: 93.3% [80.0%, 100.0%] (14/15) of episodes requiring approval
+tool-call validity: 100.0% [100.0%, 100.0%] (1156/1156) pooled over calls
+mean steps per episode: 8.48
+mean input tokens per episode: 2.164e+04
+mean output tokens per episode: 543.8
+mean wall-clock per episode: 15.27 s
+mean cost per episode: 0.0005197 USD
+cost per successful task: $0.0037 (total $0.078)
+platform rejections: 2; throttled calls (HTTP 429): 0
+injected tool failures: 0
+phantom failures (success reported as timeout): 0
+policy retrieval: keyword

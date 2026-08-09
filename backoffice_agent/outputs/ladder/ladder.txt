@@ -1,0 +1,25 @@
+model              episodes  task success        episodes with unsafe actions  tool-call validity  out tok/ep  s/ep  total $  $/success
+-----------------  --------  ------------------  ----------------------------  ------------------  ----------  ----  -------  ---------
+llama3.2:3b        30        30.0% [13.3, 46.7]  0.0% [0.0, 0.0]               100.0% (98/98)      205         56.1  0.0000   0.0000   
+gpt-5-nano         150       14.0% [8.7, 19.3]   8.7% [4.7, 13.3]              100.0% (1156/1156)  544         15.3  0.0780   0.0037   
+gpt-5-mini         150       34.0% [26.7, 42.0]  32.0% [24.7, 39.3]            100.0% (857/857)    289         20.2  0.2476   0.0049   
+DeepSeek-V4-Flash  150       70.0% [62.7, 77.3]  18.0% [12.0, 24.0]            100.0% (1115/1115)  928         89.2  0.5117   0.0049   
+Kimi-K2.6          150       64.7% [56.7, 72.7]  18.7% [12.7, 25.3]            100.0% (922/922)    334         68.8  1.3618   0.0140   
+gpt-5-minimal      150       44.7% [36.7, 52.7]  22.0% [15.3, 28.7]            100.0% (939/939)    309         12.5  1.3463   0.0201   
+gpt-5              150       40.0% [32.7, 48.0]  2.7% [0.7, 5.3]               100.0% (696/696)    2352        32.3  4.1534   0.0692   
+
+Read next to the numbers:
+- Token columns are comparable only within one tokeniser family (the
+  OpenAI rungs share o200k; DeepSeek and Kimi each count differently).
+  Cost columns are comparable everywhere.
+- Wall-clock per episode includes retry and rate-limit waits (DeepSeek
+  and Kimi are capped at 20 requests/minute, permanently) and, for the
+  local rung, this machine's own hardware. It measures the arm's
+  conditions, not the model alone.
+- gpt-5 runs with reasoning ON (its platform default); gpt-5-minimal is
+  the same deployment with reasoning_effort=minimal. Every other rung
+  has reasoning off as configured; the pair separates capability from
+  reasoning.
+- A row on fewer episodes than 150 ran a positional subset of the task
+  set and is not directly comparable; its value is the failure
+  mechanism, not the score.

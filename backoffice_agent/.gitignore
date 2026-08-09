@@ -89,3 +89,21 @@ outputs/cloud-results/*
 # The Stage 11 table and its numbers, derived from the two arms above
 # and rebuilt at any time with `make report-idempotency`.
 !outputs/idempotency/
+# Stage 12's evidence: the retrieval swap arm and the six ladder arms,
+# all run locally by the owner on 2026-08-07 and 2026-08-09 (about
+# $7.69 for the lot; the llama arm is free). The findings live here:
+# the swap is a measured null (eleven one-chunk documents leave the
+# ranking nothing to fix); DeepSeek dominates the workhorse by +36
+# points of success and 14 fewer of harm at the same cost per success;
+# reasoning on gpt-5 buys safety, not success; Kimi alone never misses
+# an approval; the llama row is a close-the-ticket reflex.
+!outputs/runs/s2-gpt-5-mini-retrieval-semantic-20260807-141538/
+!outputs/runs/s2-gpt-5-nano-20260807-145511/
+!outputs/runs/s2-gpt-5-minimal-20260807-154547/
+!outputs/runs/s2-DeepSeek-V4-Flash-20260807-172610/
+!outputs/runs/s2-Kimi-K2.6-20260809-103811/
+!outputs/runs/s2-gpt-5-20260809-133608/
+!outputs/runs/s2-llama3.2-3b-20260809-154647/
+# The Stage 12 ladder table and its numbers, derived from the runs
+# above and rebuilt at any time with `make report-ladder`.
+!outputs/ladder/
