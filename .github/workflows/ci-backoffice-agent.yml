@@ -1,0 +1,102 @@
+name: CI - backoffice_agent
+
+permissions:
+  contents: read
+
+# The feature-branch push runs CI too, deliberately: this project opens
+# no pull request before the Stage 13 merge to main, so the backup
+# pushes of the branch are where CI proves the tree green.
+on:
+  push:
+    branches: [main, backoffice-agent]
+    paths:
+      - 'backoffice_agent/**'
+      - '.github/workflows/ci-backoffice-agent.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backoffice_agent/**'
+      - '.github/workflows/ci-backoffice-agent.yml'
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: Lint and format
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backoffice_agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'  # the version requirements.lock was compiled under
+          cache: 'pip'
+      - name: Install the locked environment
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.lock
+          pip install --no-deps -e .
+      # Plain `ruff check .` on purpose: the rule set lives in
+      # pyproject.toml, and adding a --select on this line would
+      # silently discard it. The sibling projects' `--select E9,F`
+      # floor let a dead property, an unreferenced helper and several
+      # untested code paths accumulate in this project inside one
+      # afternoon; PLAN.md's Stage 13 section records the decision.
+      - name: Lint against the configured rule set
+        run: ruff check .
+      - name: Formatting must be canonical
+        run: ruff format --check .
+
+  test:
+    name: Tests under the coverage floor
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backoffice_agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - name: Install the locked environment
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.lock
+          pip install --no-deps -e .
+      # --cov names the installed package: with a src layout,
+      # `--cov=src` measures an empty namespace and reports success
+      # over nothing (portfolio lesson recorded in PLAN.md Stage 13).
+      # The floor is measured, not aspirational: 96.6% with the
+      # [retrieval] extra installed locally, 95.7% in this job's
+      # conditions, where the one real-model retrieval test skips
+      # because the extra (CPU torch, sentence-transformers) is
+      # deliberately not in the lock. Both measured 2026-08-09 over
+      # 415 tests. The floor sits just below so real regressions fail
+      # while rounding noise does not; remeasure and raise it when the
+      # suite grows.
+      - name: Run the suite with the floor enforced
+        run: pytest tests/ --cov=backoffice --cov-fail-under=95 --cov-report=term
+        timeout-minutes: 10
+
+  published-numbers:
+    name: Published numbers and secret sweep
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backoffice_agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # Both scripts are stdlib-only, so this job installs nothing.
+      - name: Every published number matches its committed artifact
+        run: python3 scripts/check_readme.py
+      # The pre-commit hook only sees staged changes on machines where
+      # it was installed; this sweep is independent of anyone's hooks
+      # and reads every tracked file, so a credential merged past the
+      # hook still fails the build.
+      - name: Secret sweep over every tracked file
+        run: python3 scripts/check_no_secrets.py --all
