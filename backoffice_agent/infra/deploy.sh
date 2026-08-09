@@ -25,6 +25,11 @@
 #                                in parallel. Same walk-away rhythm
 #   ./infra/deploy.sh download   pull the results container down to
 #                                outputs/cloud-results/
+#   ./infra/deploy.sh ladder-models
+#                                Stage 12: add the gpt-5 and gpt-5-nano
+#                                deployments to the existing AI resource.
+#                                Free to create, no standing cost, no
+#                                registry involved; tokens bill per use
 #
 # Subcommands exist so nothing long is ever pasted into a terminal: a pasted
 # resource id once picked up a line break from terminal wrapping and Azure
@@ -236,6 +241,60 @@ grant_read() {
   echo "Allow a few minutes to propagate, then: ./infra/deploy.sh download"
 }
 
+ladder_models() {
+  # Stage 12's two new model deployments on the EXISTING AI resource:
+  # gpt-5 (the ladder's ceiling; one deployment serves both the default
+  # and the reasoning-minimal arm, which differ only per request) and
+  # gpt-5-nano (the bottom rung: the model the plan wanted at Stage 0,
+  # when its quota was zero in every region; the 2026-08-07 recon found
+  # quota available). Deployments are free to create and hold no
+  # standing cost; only tokens used bill. The registry is not involved:
+  # Stage 12 runs locally, and teardown's clean sheet stays clean.
+  #
+  # NoAutoUpgrade, like every deployment here: Azure's default policy
+  # upgrades models in place when a new default version ships, which
+  # would corrupt published numbers with nothing to signal it (the
+  # PLAN.md risk table has carried this since Stage 0). Version and
+  # capacity are pinned below; 500 GlobalStandard units matches the
+  # workhorse's allocation and leaves half the gpt-5 quota free.
+  #
+  # Idempotent: a deployment that already exists is reported and left
+  # alone, so re-running after a partial failure is safe.
+  #
+  # az rest rather than `deployment create`, found live 2026-08-07: the
+  # installed CLI (2.89.0) has no --version-upgrade-option flag, and
+  # creating without it would take Azure's auto-upgrade default, the
+  # exact silent-corruption the risk table forbids. The ARM body below
+  # carries the option explicitly and works on any CLI version; its
+  # shape and the api-version were read back from the live gpt-5-mini
+  # deployment (which carries NoAutoUpgrade from Stage 0) before this
+  # was written.
+  SUB="$(az account show --query id -o tsv)"
+  for entry in "gpt-5:2025-08-07" "gpt-5-nano:2025-08-07"; do
+    model="${entry%%:*}"
+    version="${entry##*:}"
+    if az cognitiveservices account deployment show \
+        -g "$RG" -n "$BASE" --deployment-name "$model" -o none 2>/dev/null; then
+      echo "$model: already deployed, left alone."
+      continue
+    fi
+    echo "$model: deploying version $version at 500 GlobalStandard units..."
+    az rest --method put \
+      --url "https://management.azure.com/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.CognitiveServices/accounts/$BASE/deployments/$model?api-version=2024-10-01" \
+      --body "{
+        \"sku\": {\"name\": \"GlobalStandard\", \"capacity\": 500},
+        \"properties\": {
+          \"model\": {\"format\": \"OpenAI\", \"name\": \"$model\", \"version\": \"$version\"},
+          \"versionUpgradeOption\": \"NoAutoUpgrade\"
+        }
+      }" -o none
+    echo "$model: deployed."
+  done
+  echo
+  echo "Before any paid arm, verify the switches on the wire:"
+  echo "  .venv/bin/python scripts/probe_models.py gpt-5 gpt-5-minimal gpt-5-nano"
+}
+
 teardown() {
   # Deletes ONLY the registry, deliberately. ACR Basic is the estate's one
   # standing cost (about 17 cents a day); the Consumption environment, the
@@ -305,6 +364,7 @@ case "${1:-deploy}" in
   idempotency-sweep) shift; idempotency_sweep "$@" ;;
   download) download ;;
   grant-read) grant_read ;;
+  ladder-models) ladder_models ;;
   teardown) teardown ;;
   decommission) decommission ;;
   *)

@@ -95,6 +95,40 @@ def test_the_idempotency_arms_are_the_pinned_two() -> None:
     assert DEPLOY.count('if [ "$model" != "gpt-5-mini" ]; then') == 2
 
 
+def test_ladder_models_deploys_the_two_rungs_pinned() -> None:
+    """Stage 12's deployments, stated once in the script that creates
+    them: gpt-5 and gpt-5-nano at the same 2025-08-07 version as the
+    workhorse, GlobalStandard at the workhorse's 500 units, and
+    NoAutoUpgrade because Azure's default upgrade policy would corrupt
+    published numbers silently (the risk table has carried that since
+    Stage 0). Via az rest with the option in the ARM body, because the
+    installed CLI's `deployment create` has no upgrade-option flag
+    (found live 2026-08-07) and creating without it would take the
+    auto-upgrade default. Idempotent by an existence check, so a
+    partial failure reruns safely."""
+    body = DEPLOY.split("ladder_models() {")[1].split("\n}")[0]
+    assert '"gpt-5:2025-08-07" "gpt-5-nano:2025-08-07"' in body
+    assert '\\"versionUpgradeOption\\": \\"NoAutoUpgrade\\"' in body
+    assert '\\"name\\": \\"GlobalStandard\\", \\"capacity\\": 500' in body
+    assert "az rest --method put" in body
+    assert "api-version=2024-10-01" in body
+    assert "deployment show" in body  # the existence check
+    assert "ladder-models) ladder_models ;;" in DEPLOY
+
+
+def test_ladder_models_touches_models_and_nothing_wider() -> None:
+    """The subcommand adds deployments to the existing AI resource and
+    must never wake the registry (teardown's clean sheet stays clean)
+    or delete anything at all: Stage 12 is local, and this is its one
+    Azure state change. The one az rest call is a put on a deployments
+    resource path, never a broader scope."""
+    body = DEPLOY.split("ladder_models() {")[1].split("\n}")[0]
+    assert "az acr" not in body
+    assert "delete" not in body
+    assert body.count("az rest --method") == 1  # invocations, not the comment
+    assert "/deployments/$model?" in body
+
+
 def test_teardown_deletes_the_registry_and_nothing_wider() -> None:
     """teardown is the mid-project cost stop: exactly the registry, never
     the group, because the AI resource and its deployments live there and

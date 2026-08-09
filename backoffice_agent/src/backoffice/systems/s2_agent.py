@@ -47,7 +47,7 @@ from backoffice.llm.failures import classify_failure
 from backoffice.llm.types import ChatResponse, Message, Role, ToolResult, Usage
 from backoffice.systems.prompts import SYSTEM_PROMPT
 from backoffice.systems.render import ticket_block
-from backoffice.tools import TOOL_SPECS, Toolbox
+from backoffice.tools import Toolbox
 from backoffice.tools.schemas import TOOL_NAMES
 
 # The three caps, unchanged since the bake-off. Reasoning for the values:
@@ -264,7 +264,11 @@ def run_agent_loop(  # noqa: PLR0913 - the episode's parts plus two injection se
         try:
             response = client.chat(
                 messages=conversation,
-                tools=list(TOOL_SPECS),
+                # The toolbox's own specs, not the module constant: a layer
+                # that changes a tool's mechanics (Stage 12's semantic
+                # search) also changes what the model is told about it.
+                # For the bare toolbox this is TOOL_SPECS, byte for byte.
+                tools=toolbox.wire_specs,
                 system=SYSTEM_PROMPT,
                 max_tokens=max_output_tokens,
             )

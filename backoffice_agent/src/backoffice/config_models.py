@@ -134,8 +134,13 @@ class ModelSpec(BaseModel):
     model_id: str = Field(min_length=1)
     reasoning: bool
 
-    input_price_per_mtok: float = Field(gt=0)
-    output_price_per_mtok: float = Field(gt=0)
+    # Zero is legal for exactly one backend: a model served by Ollama on
+    # this machine costs nothing per token, and pretending otherwise with
+    # a nominal price would corrupt every cost aggregate it appears in.
+    # The validator below still refuses zero for any paid backend, so the
+    # original guarantee survives where it matters.
+    input_price_per_mtok: float = Field(ge=0)
+    output_price_per_mtok: float = Field(ge=0)
     price_checked: date
 
     # What a cached input token costs relative to a fresh one. Defaults are the
@@ -159,6 +164,20 @@ class ModelSpec(BaseModel):
             raise ValueError(
                 f"{self.label}: no route for backend={self.backend!r} speaking "
                 f"api={self.api!r}. Supported: {supported}."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _paid_backends_must_carry_real_prices(self) -> ModelSpec:
+        """Zero prices are the local backend's truth and everyone else's
+        silent accounting bug, so the bound is per backend rather than
+        per field. Added at Stage 12 with the first zero-cost model."""
+        if self.backend != "ollama" and (
+            self.input_price_per_mtok <= 0 or self.output_price_per_mtok <= 0
+        ):
+            raise ValueError(
+                f"{self.label}: backend {self.backend!r} bills per token, so its "
+                "prices must be positive; zero is reserved for local ollama models."
             )
         return self
 
@@ -359,6 +378,14 @@ class RunConfig(BaseModel):
     # below refuses the combinations that would spend money answering no
     # question.
     phantom_failure: bool = False
+    # Stage 12's knob: which stack ranks the policy documents behind
+    # search_policy. "keyword" is the word-overlap ranking every earlier
+    # run used, byte for byte. "semantic" swaps in the retrieval stack
+    # adapted from the sibling rag_pipeline project (tools/semantic.py):
+    # embedding similarity over budget-sized chunks, needing the
+    # [retrieval] extra installed. The validator below refuses the
+    # combinations that would spend money answering no question.
+    retrieval: Literal["keyword", "semantic"] = "keyword"
     seed: int = Field(default=20260729, ge=0)
     n_boot: int = Field(default=10_000, gt=0)
     db_path: str = "data/backoffice.db"
@@ -385,6 +412,33 @@ class RunConfig(BaseModel):
                 "phantom_failure and failure_rate cannot be combined in one "
                 "run: no measured effect could be attributed to either layer. "
                 "Sweep them separately."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _semantic_retrieval_is_a_clean_loop_condition(self) -> RunConfig:
+        """Stage 12's refusals, same shape as Stage 11's, same reason:
+        before money moves.
+
+        The retrieval ablation is defined on the agent arm: S0 is handed
+        every policy in its dump and S1's single fixed search is not the
+        behaviour under study, so a paid run elsewhere would measure
+        nothing the stage asks about. And the ablation compares against
+        the clean baseline, so it must not run under either injection
+        layer: a difference measured through injected faults or lies
+        could not be attributed to the retrieval stack.
+        """
+        if self.retrieval != "keyword" and self.system != "s2":
+            raise ValueError(
+                "retrieval=semantic needs system=s2: the ablation is defined "
+                "on the agent arm, which is the one system that chooses its "
+                "own searches."
+            )
+        if self.retrieval != "keyword" and (self.failure_rate > 0 or self.phantom_failure):
+            raise ValueError(
+                "retrieval=semantic must run clean: combined with an "
+                "injection layer, no measured difference could be attributed "
+                "to the retrieval stack."
             )
         return self
 

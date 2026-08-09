@@ -187,6 +187,22 @@ def test_a_spec_cannot_be_mutated_after_construction() -> None:
         spec().label = "something-else"
 
 
+def test_zero_prices_belong_to_the_local_backend_alone() -> None:
+    """Stage 12 relaxed the price floor for exactly one backend: a model
+    served by Ollama on this machine costs nothing per token, and a
+    nominal fake price would corrupt every cost aggregate. Every paid
+    backend keeps the original guarantee: zero is refused before a run
+    could silently report free tokens."""
+    with pytest.raises(ValidationError, match="prices must be positive"):
+        spec(input_price_per_mtok=0)
+    with pytest.raises(ValidationError, match="prices must be positive"):
+        spec(backend="foundry", api="openai", output_price_per_mtok=0)
+    local = spec(backend="ollama", api="openai", input_price_per_mtok=0, output_price_per_mtok=0)
+    assert local.input_price_per_mtok == 0
+    with pytest.raises(ValidationError):  # negative is nonsense everywhere
+        spec(backend="ollama", api="openai", input_price_per_mtok=-1)
+
+
 # --- Settings ---------------------------------------------------------------
 
 

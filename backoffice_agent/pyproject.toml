@@ -40,6 +40,16 @@ azure = [
     "azure-identity>=1.17",
     "azure-storage-blob>=12.19",
 ]
+retrieval = [
+    # Stage 12's retrieval swap only (tools/semantic.py): the embedding
+    # model behind the semantic search_policy arm. Optional because every
+    # other run works without it, and deliberately NOT compiled into
+    # requirements.lock: torch would add hundreds of megabytes to the job
+    # image for an ablation that is local by definition. Install with
+    # `make retrieval-deps`, which pins the CPU wheel index - a plain
+    # `pip install torch` on Linux pulls the multi-gigabyte CUDA build.
+    "sentence-transformers>=2.2",
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",  # CI enforces a coverage floor; see the workflow for the number

@@ -1,5 +1,5 @@
 .PHONY: help setup test lint doctor data tasks smoke bakeoff plot-failures report-idempotency \
-	check-secrets hooks lock clean docker-build docker-doctor
+	report-ladder retrieval-deps check-secrets hooks lock clean docker-build docker-doctor
 
 # Most targets run against a local virtual environment. The docker-* targets
 # build and exercise the Stage 8 job image. Every target that runs inside the
@@ -47,6 +47,15 @@ plot-failures: $(VENV)/bin/activate ## Build the Stage 9 chart and CSV from down
 
 report-idempotency: $(VENV)/bin/activate ## Build the Stage 11 table and CSV from downloaded sweep results
 	@$(PY) scripts/report_idempotency.py
+
+report-ladder: $(VENV)/bin/activate ## Build the Stage 12 model-ladder table and CSV from local runs
+	@$(PY) scripts/report_ladder.py
+
+retrieval-deps: $(VENV)/bin/activate ## Install the [retrieval] extra for the Stage 12 semantic arm (CPU torch)
+	# The CPU wheel index keeps torch to a few hundred megabytes; on Linux
+	# the default index serves the multi-gigabyte CUDA build instead. Not
+	# in the lock on purpose: the job image never runs the semantic arm.
+	$(PIP) install --quiet -e ".[retrieval]" --extra-index-url https://download.pytorch.org/whl/cpu
 
 test: $(VENV)/bin/activate ## Run the test suite
 	$(VENV)/bin/pytest tests/ -v

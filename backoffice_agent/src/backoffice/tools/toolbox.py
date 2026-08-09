@@ -86,6 +86,16 @@ class Toolbox:
 
     # ------------------------------------------------------------------ entry
 
+    @property
+    def wire_specs(self) -> list[ToolSpec]:
+        """The tool specs exactly as the model should receive them. The
+        base toolbox serves TOOL_SPECS verbatim. A layer that changes a
+        tool's mechanics overrides this so the description keeps telling
+        the truth (Stage 12's semantic search swaps search_policy's);
+        the injection layers deliberately do not, because their whole
+        point is that the model must not be told."""
+        return list(TOOL_SPECS)
+
     def execute(self, name: str, arguments: dict[str, Any]) -> Result:
         """Run one tool call and return its result dict.
 

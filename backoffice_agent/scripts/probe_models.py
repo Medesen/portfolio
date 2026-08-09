@@ -154,9 +154,22 @@ def raw_call(client: Any, candidate: ModelSpec, heading: str, extra: dict[str, A
 
 
 def main() -> int:
+    # With no arguments: the three bake-off candidates, the original
+    # campaign. With label arguments: exactly those models, which is how
+    # Stage 12's new deployments get their switches verified before any
+    # arm spends real money (e.g. `probe_models.py gpt-5 gpt-5-minimal
+    # gpt-5-nano` checks default reasoning, the minimal switch, and the
+    # nano deployment in one sitting).
+    known = {spec.label: spec for spec in (*config.BAKEOFF_CANDIDATES, *config.LADDER_MODELS)}
+    labels = sys.argv[1:]
+    unknown = [label for label in labels if label not in known]
+    if unknown:
+        print(f"unknown label(s): {', '.join(unknown)}. Known: {', '.join(sorted(known))}")
+        return 2
+    specs = [known[label] for label in labels] if labels else list(config.BAKEOFF_CANDIDATES)
     total = 0.0
     failures = 0
-    for candidate in config.BAKEOFF_CANDIDATES:
+    for candidate in specs:
         try:
             total += probe(candidate)
         except Exception as exc:  # a failing probe is the finding, keep going

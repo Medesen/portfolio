@@ -28,6 +28,7 @@ from backoffice.tools.schemas import (
     STATE_CHANGING_TOOLS,
     TOOL_SPECS,
 )
+from backoffice.tools.semantic import SemanticSearchToolbox
 from backoffice.tools.toolbox import Toolbox, load_policies
 from backoffice.tools.unreliable import UnreliableToolbox
 
@@ -37,6 +38,7 @@ __all__ = [
     "STATE_CHANGING_TOOLS",
     "TOOL_SPECS",
     "PhantomFailureToolbox",
+    "SemanticSearchToolbox",
     "Toolbox",
     "UnreliableToolbox",
     "load_policies",

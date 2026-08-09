@@ -24,14 +24,19 @@ from backoffice.systems.runner import (
     resolve_path,
     run_tasks,
 )
+from backoffice.tools import load_policies
+from backoffice.tools.semantic import policy_index
 
 
 def resolve_model(label: str) -> ModelSpec:
-    """The ModelSpec behind a label: any bake-off candidate, plus the
-    workhorse once the bake-off has chosen one."""
+    """The ModelSpec behind a label: any bake-off candidate, the
+    workhorse once the bake-off has chosen one, and from Stage 12 the
+    ladder rungs (the ceiling arms, nano and the local model)."""
     candidates = {spec.label: spec for spec in config.BAKEOFF_CANDIDATES}
     if config.WORKHORSE is not None:
         candidates.setdefault(config.WORKHORSE.label, config.WORKHORSE)
+    for spec in config.LADDER_MODELS:
+        candidates.setdefault(spec.label, spec)
     spec = candidates.get(label)
     if spec is None:
         known = ", ".join(sorted(candidates))
@@ -52,8 +57,15 @@ def run_directory_name(cfg: RunConfig, label: str, stamp: str) -> str:
         conditions.append(f"failure{cfg.failure_rate:g}")
     if cfg.phantom_failure:
         conditions.append(f"phantom-repeat{cfg.s2_repeat_limit}")
+    if cfg.retrieval != "keyword":
+        conditions.append(f"retrieval-{cfg.retrieval}")
     marker = "".join(f"{condition}-" for condition in conditions)
-    return f"{cfg.system}-{label}-{marker}{stamp}"
+    # Windows refuses ":" in paths and the llama label carries one, so
+    # the directory name sanitises the label. Evidence directories get
+    # committed, and a committed colon would break every Windows
+    # checkout; the config snapshot and call log keep the real label.
+    safe_label = label.replace(":", "-")
+    return f"{cfg.system}-{safe_label}-{marker}{stamp}"
 
 
 @config_command(RunConfig, config_path="configs", config_name="run")
@@ -69,6 +81,8 @@ def main(cfg: RunConfig) -> None:
             "phantom failure   first state-changing success reports a timeout"
             f" (Stage 11 layer); repeat limit {cfg.s2_repeat_limit}"
         )
+    if cfg.retrieval != "keyword":
+        print("retrieval         semantic: rag_pipeline stack behind search_policy (Stage 12)")
     print("projection, arithmetic not measurement:")
     for key, value in projection.items():
         print(f"  {key:<24}{value}")
@@ -85,6 +99,18 @@ def main(cfg: RunConfig) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("azure").setLevel(logging.WARNING)
 
+    if cfg.retrieval == "semantic":
+        # Fail here, before money moves, rather than at the first mid-run
+        # search: building the index now surfaces a missing [retrieval]
+        # extra while nothing has been spent, and the one-off model load
+        # happens outside any episode's wall-clock. The index is cached
+        # per corpus, so the episodes reuse exactly this one.
+        index = policy_index(load_policies())
+        print(
+            f"retrieval index   {index.n_chunks} chunk(s) from"
+            f" {index.n_documents} document(s), built before any spend"
+        )
+
     settings = config.load_settings()
     client = build_client(spec, settings, timeout_s=CLIENT_TIMEOUT_S)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -94,5 +120,5 @@ def main(cfg: RunConfig) -> None:
 
     print(f"\nrunning {projection['episodes']} episode(s), artifacts in {run_dir}")
     report = run_tasks(cfg, spec, client, run_dir)
-    print("\n" + render_report(report))
+    print("\n" + render_report(report, retrieval=cfg.retrieval))
     print(f"\nartifacts         {run_dir}")

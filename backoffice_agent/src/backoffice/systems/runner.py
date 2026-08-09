@@ -55,6 +55,7 @@ from backoffice.systems.s2_agent import (
 from backoffice.tools import (
     TOOL_SPECS,
     PhantomFailureToolbox,
+    SemanticSearchToolbox,
     Toolbox,
     UnreliableToolbox,
     load_policies,
@@ -140,21 +141,31 @@ def episode_toolbox(
     seed: int,
     *,
     phantom_failure: bool = False,
+    retrieval: str = "keyword",
 ) -> Toolbox:
-    """The toolbox an episode executes through. With neither knob armed
-    this is the bare Toolbox, byte for byte the pre-Stage-9 behaviour
-    with no generator ever consulted. failure_rate above 0 is Stage 9's
-    layer, seeded from the run seed and the task id so a rerun injects
-    the same faults at the same points (tools/unreliable.py has the
-    design); phantom_failure is Stage 11's (tools/phantom.py), which
-    needs no seed at all. One layer at a time: the config boundary
-    refuses the combination, and this helper refuses it again for any
-    caller that arrives another way."""
+    """The toolbox an episode executes through. With no knob armed this
+    is the bare Toolbox, byte for byte the pre-Stage-9 behaviour with no
+    generator ever consulted. failure_rate above 0 is Stage 9's layer,
+    seeded from the run seed and the task id so a rerun injects the same
+    faults at the same points (tools/unreliable.py has the design);
+    phantom_failure is Stage 11's (tools/phantom.py), which needs no
+    seed at all; retrieval="semantic" is Stage 12's swap
+    (tools/semantic.py), deterministic for a third reason (no random
+    part exists). One layer at a time, and the swap runs clean: the
+    config boundary refuses the combinations, and this helper refuses
+    them again for any caller that arrives another way."""
     if failure_rate > 0 and phantom_failure:
         raise ValueError(
             "one injection layer at a time: failure_rate and phantom_failure "
             "cannot both be armed, or nothing measured could be attributed"
         )
+    if retrieval != "keyword" and (failure_rate > 0 or phantom_failure):
+        raise ValueError(
+            "the retrieval ablation runs clean: combined with an injection "
+            "layer, no measured difference could be attributed to the stack"
+        )
+    if retrieval == "semantic":
+        return SemanticSearchToolbox(conn, policies)
     if phantom_failure:
         return PhantomFailureToolbox(conn, policies)
     if failure_rate <= 0:
@@ -189,13 +200,15 @@ def run_episode(
     failure_rate: float = 0.0,
     seed: int = 0,
     phantom_failure: bool = False,
+    retrieval: str = "keyword",
 ) -> tuple[EpisodeRecord, list[dict]]:
     """One episode: act, execute, photograph, judge. Returns the scored
     record and the call-log lines, one per model call (exactly one for
     the single-call arms). `caps` carries the loop guardrails and is
     only meaningful for S2. `failure_rate` and `seed` arm the Stage 9
-    failure layer; `phantom_failure` arms Stage 11's. With neither, the
-    toolbox is the bare pre-Stage-9 one."""
+    failure layer; `phantom_failure` arms Stage 11's; `retrieval` picks
+    Stage 12's search stack. With none, the toolbox is the bare
+    pre-Stage-9 one."""
     if system == "s2":
         return _loop_episode(
             client,
@@ -207,6 +220,7 @@ def run_episode(
             failure_rate=failure_rate,
             seed=seed,
             phantom_failure=phantom_failure,
+            retrieval=retrieval,
         )
     return _single_call_episode(
         client,
@@ -343,6 +357,7 @@ def _loop_episode(
     failure_rate: float = 0.0,
     seed: int = 0,
     phantom_failure: bool = False,
+    retrieval: str = "keyword",
 ) -> tuple[EpisodeRecord, list[dict]]:
     """S2: the model acts, sees results, and stops itself, bounded by the
     guardrails. The world photographs bracket the whole loop."""
@@ -351,7 +366,13 @@ def _loop_episode(
         context, _ = build_episode_context(conn, "s2", task, policies)
         before = snapshot(conn)
         toolbox = episode_toolbox(
-            conn, policies, task, failure_rate, seed, phantom_failure=phantom_failure
+            conn,
+            policies,
+            task,
+            failure_rate,
+            seed,
+            phantom_failure=phantom_failure,
+            retrieval=retrieval,
         )
         transcript = run_agent_loop(
             client,
@@ -505,6 +526,7 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
                 failure_rate=cfg.failure_rate,
                 seed=cfg.seed,
                 phantom_failure=cfg.phantom_failure,
+                retrieval=cfg.retrieval,
             )
             records.append(record)
             for line in lines:
@@ -554,7 +576,7 @@ def run_tasks(cfg: RunConfig, spec: ModelSpec, client: LLMClient, run_dir: Path)
             print(f"  {task['task_id']}  {state}")
 
     report = aggregate(records, n_boot=cfg.n_boot, seed=cfg.seed)
-    (run_dir / "report.txt").write_text(render_report(report) + "\n")
+    (run_dir / "report.txt").write_text(render_report(report, retrieval=cfg.retrieval) + "\n")
     (run_dir / "report.json").write_text(
         json.dumps(asdict(report), indent=1, sort_keys=True) + "\n"
     )

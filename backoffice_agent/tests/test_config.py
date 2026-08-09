@@ -95,6 +95,67 @@ def test_validity_floor_is_the_agreed_number() -> None:
     assert config.TOOL_CALL_VALIDITY_FLOOR == 0.95
 
 
+# --- the Stage 12 ladder ----------------------------------------------------
+
+
+def test_the_ladder_is_the_stage12_line_up() -> None:
+    """Four rungs, decided with the owner 2026-08-07: the ceiling twice
+    (platform defaults, then reasoning at minimal), nano as the bottom
+    rung now that quota exists, and the local llama row. Rungs, never
+    candidates: the workhorse decision is not reopened by their arrival,
+    so no ladder label may collide with a candidate label."""
+    labels = [spec.label for spec in config.LADDER_MODELS]
+    assert labels == ["gpt-5", "gpt-5-minimal", "gpt-5-nano", "llama3.2:3b"]
+    assert {spec.label for spec in config.BAKEOFF_CANDIDATES}.isdisjoint(labels)
+    for spec in config.LADDER_MODELS:
+        assert (spec.backend, spec.api) in SUPPORTED_ROUTES
+
+
+def test_the_two_ceiling_arms_share_one_deployment() -> None:
+    """The label names the condition, the id names the deployment. The
+    default arm is the project's one honest reasoning=True: hidden
+    reasoning is the condition being measured there, not a confound.
+    The minimal arm carries the family switch verified on gpt-5-mini
+    (and to be re-verified on this deployment by the probe before any
+    arm spends)."""
+    by_label = {spec.label: spec for spec in config.LADDER_MODELS}
+    ceiling, minimal = by_label["gpt-5"], by_label["gpt-5-minimal"]
+    assert ceiling.model_id == minimal.model_id == "gpt-5"
+    assert ceiling.reasoning is True
+    assert "reasoning_effort" not in ceiling.extra_params
+    assert minimal.reasoning is False
+    assert minimal.extra_params["reasoning_effort"] == "minimal"
+    assert by_label["gpt-5-nano"].extra_params["reasoning_effort"] == "minimal"
+
+
+def test_ladder_prices_are_the_price_sheet_reads() -> None:
+    """Read 2026-08-07 from the Azure Retail Prices API (GlobalStandard,
+    Sweden Central, the plain consumption meters, not the near-miss
+    priority-processing ones); the same query reproduced gpt-5-mini's
+    committed prices exactly, which is what makes the source trusted."""
+    by_label = {spec.label: spec for spec in config.LADDER_MODELS}
+    for label in ("gpt-5", "gpt-5-minimal"):
+        assert by_label[label].input_price_per_mtok == 1.25
+        assert by_label[label].output_price_per_mtok == 10.00
+        assert by_label[label].cache_read_multiplier == pytest.approx(0.1)
+    nano = by_label["gpt-5-nano"]
+    assert (nano.input_price_per_mtok, nano.output_price_per_mtok) == (0.05, 0.40)
+    assert nano.cache_read_multiplier == pytest.approx(0.1)
+
+
+def test_the_local_rung_is_free_local_and_alone_in_that() -> None:
+    """Zero prices are the ollama backend's truth (nothing bills) and
+    would be an accounting bug anywhere else; the ModelSpec validator
+    holds that line and the ladder relies on it exactly once."""
+    llama = next(spec for spec in config.LADDER_MODELS if spec.label == "llama3.2:3b")
+    assert llama.backend == "ollama"
+    assert llama.input_price_per_mtok == 0.0
+    assert llama.output_price_per_mtok == 0.0
+    others = [spec for spec in config.LADDER_MODELS if spec.label != "llama3.2:3b"]
+    assert all(spec.backend == "foundry" for spec in others)
+    assert all(spec.input_price_per_mtok > 0 for spec in others)
+
+
 # --- reading the environment ------------------------------------------------
 
 

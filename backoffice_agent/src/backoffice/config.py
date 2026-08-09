@@ -249,6 +249,112 @@ DEV_MODEL: ModelSpec = next(c for c in BAKEOFF_CANDIDATES if c.label == "DeepSee
 # from drifting, the same arrangement as DEV_MODEL.
 WORKHORSE: ModelSpec | None = next(c for c in BAKEOFF_CANDIDATES if c.label == "gpt-5-mini")
 
+# Stage 12's ladder: the models the ablation stage runs the agent arm on,
+# beyond the three bake-off candidates above. Rungs, not candidates: none
+# of these competes for the workhorse role, which was decided on
+# 2026-08-02 evidence and is not reopened by their arrival.
+#
+# Prices for the two OpenAI rungs were read on 2026-08-07 from the Azure
+# Retail Prices API (prices.azure.com, Microsoft's own machine-readable
+# price sheet, the same data the pricing page renders): product "Azure
+# OpenAI GPT5", GlobalStandard meters for Sweden Central, effective
+# 2025-08-01. The source cross-checks: the same query returns gpt-5-mini
+# at exactly the $0.25/$2.00/$0.025 the pricing pages gave on 2026-07-30.
+# Beware the near-miss meters: the API also lists "pp" (priority
+# processing) meters at roughly double these rates, and per-1K batch and
+# DataZone variants; the numbers below are the plain GlobalStandard
+# consumption rates our deployments bill.
+#
+# WIRE-PROBED 2026-08-07 (scripts/probe_models.py gpt-5 gpt-5-minimal
+# gpt-5-nano, $0.0031 total, run by the owner): every adapter call
+# round-tripped cleanly, so temperature 1 is accepted on both new
+# deployments. gpt-5 at platform defaults spent 128 hidden reasoning
+# tokens billing 139 output tokens for a four-character reply, and under
+# the default-arm entry below it still reasons (75 billed), which is
+# exactly the condition that arm exists to measure. With
+# reasoning_effort=minimal both deployments collapse to 11 billed output
+# tokens for the same reply (gpt-5-minimal and gpt-5-nano alike). nano
+# at defaults also reasons (128 hidden tokens), so its minimal switch is
+# load-bearing, not decorative.
+LADDER_MODELS: tuple[ModelSpec, ...] = (
+    # The ceiling, as itself: gpt-5 at its platform defaults, which for
+    # this family means reasoning ON. The flag is honestly True; this is
+    # the one arm in the project where hidden reasoning is the condition
+    # being measured rather than a confound to switch off. Same
+    # tokeniser and same 2025-08-07 version date as the workhorse, so
+    # the mini-to-5 gap carries no counting confound (PLAN.md Stage 12's
+    # tokeniser note) and no generation confound.
+    ModelSpec(
+        label="gpt-5",
+        backend="foundry",
+        api="openai",
+        model_id="gpt-5",
+        reasoning=True,
+        input_price_per_mtok=1.25,
+        output_price_per_mtok=10.00,
+        price_checked="2026-08-07",
+        cache_read_multiplier=0.1,  # cached input $0.125 against $1.25
+        cache_write_multiplier=1.0,
+        extra_params={"temperature": 1},
+    ),
+    # The same deployment with reasoning switched to minimal: the row
+    # that separates "bigger model" from "bigger model that reasons",
+    # which the plan prices at exactly one extra run. Distinct label,
+    # same model_id: the label names the condition, the id names the
+    # deployment, and the run directory carries the label.
+    ModelSpec(
+        label="gpt-5-minimal",
+        backend="foundry",
+        api="openai",
+        model_id="gpt-5",
+        reasoning=False,
+        input_price_per_mtok=1.25,
+        output_price_per_mtok=10.00,
+        price_checked="2026-08-07",
+        cache_read_multiplier=0.1,
+        cache_write_multiplier=1.0,
+        extra_params={"temperature": 1, "reasoning_effort": "minimal"},
+    ),
+    # The bottom rung, and the model the plan wanted from the start:
+    # quota was zero in every region at Stage 0 (which is why gpt-5-mini
+    # stands in as the cheapest OpenAI candidate), and the 2026-08-07
+    # recon found the subscription now carries an unallocated nano
+    # allowance. Measured now as a ladder rung; the workhorse choice is
+    # not reopened, and the README states that timeline.
+    ModelSpec(
+        label="gpt-5-nano",
+        backend="foundry",
+        api="openai",
+        model_id="gpt-5-nano",
+        reasoning=False,
+        input_price_per_mtok=0.05,
+        output_price_per_mtok=0.40,
+        price_checked="2026-08-07",
+        cache_read_multiplier=0.1,  # cached input $0.005 against $0.05
+        cache_write_multiplier=1.0,
+        extra_params={"temperature": 1, "reasoning_effort": "minimal"},
+    ),
+    # The local rung: llama3.2:3b through Ollama on this machine, the
+    # route .env.example has documented as "Stage 12 only" since Stage 0.
+    # A row in a results table, not a supported way to run the project;
+    # its value is the failure mechanism, not the score. Prices are zero
+    # because nothing bills, the one backend the ModelSpec validator
+    # allows that for; the cache multipliers are inert at price zero and
+    # set to the honest values (no cache billing exists at all).
+    ModelSpec(
+        label="llama3.2:3b",
+        backend="ollama",
+        api="openai",
+        model_id="llama3.2:3b",
+        reasoning=False,
+        input_price_per_mtok=0.0,
+        output_price_per_mtok=0.0,
+        price_checked="2026-08-07",
+        cache_read_multiplier=0.0,
+        cache_write_multiplier=1.0,
+    ),
+)
+
 
 def load_settings(env_file: Path | None = None) -> Settings:
     """Read settings from the environment, loading a .env file if one exists.

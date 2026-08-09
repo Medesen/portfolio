@@ -220,8 +220,12 @@ def _money(value: float) -> str:
     return f"${integer}.{decimals.ljust(2, '0')}"
 
 
-def render_report(report: ScoreReport) -> str:
-    """The report as plain text, one metric per line, N stated throughout."""
+def render_report(report: ScoreReport, retrieval: str = "keyword") -> str:
+    """The report as plain text, one metric per line, N stated throughout.
+
+    `retrieval` names the search stack the run executed under (Stage 12);
+    it is a run condition rather than an aggregate, which is why it is a
+    parameter here instead of a field summed over episodes."""
     lines = [f"episodes: {report.n_episodes}"]
     lines.append(f"task success: {_percent(report.task_success)}")
     lines.append(
@@ -265,4 +269,9 @@ def render_report(report: ScoreReport) -> str:
     )
     lines.append(f"injected tool failures: {report.injected_failures}")
     lines.append(f"phantom failures (success reported as timeout): {report.phantom_failures}")
+    # Stage 12's condition, stated like the injection lines above: the
+    # committed report must say which stack ranked the policies without
+    # the reader opening the run's config snapshot.
+    described = "keyword" if retrieval == "keyword" else "semantic (rag_pipeline stack)"
+    lines.append(f"policy retrieval: {described}")
     return "\n".join(lines)
