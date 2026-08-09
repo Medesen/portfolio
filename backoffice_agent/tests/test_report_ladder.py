@@ -193,3 +193,13 @@ def test_the_single_call_arms_are_not_ladder_rows(tmp_path: Path) -> None:
 def test_no_successes_renders_without_dividing(rungs: dict[str, Path]) -> None:
     row = reporter._row(reporter.load_run(rungs["nano"]))
     assert row["cost_per_success_usd"] == "no successes"
+
+
+def test_the_csv_publishes_portable_run_dirs() -> None:
+    """The committed CSV must survive a clone: a run directory under the
+    project is written relative to the project root, never as this
+    machine's absolute path (the pre-fix artifact carried /home/...)."""
+    inside = reporter.PROJECT_ROOT / "outputs" / "runs" / "s2-x-20260809-000000"
+    assert reporter.portable_run_dir(inside) == "outputs/runs/s2-x-20260809-000000"
+    outside = Path("/somewhere/else/run-dir")
+    assert reporter.portable_run_dir(outside) == "/somewhere/else/run-dir"

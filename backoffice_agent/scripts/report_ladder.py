@@ -61,6 +61,20 @@ def fail(message: str) -> None:
     raise SystemExit(f"report_ladder: {message}")
 
 
+def portable_run_dir(run_dir: Path) -> str:
+    """The provenance string the CSV publishes. A directory under the
+    project is written relative to the project root, because the CSV is
+    committed and an absolute path is one machine's private layout
+    (found at Stage 13: the first committed artifact carried /home/...
+    paths that no clone can resolve). Directories genuinely outside the
+    project keep their given form."""
+    resolved = run_dir.resolve()
+    try:
+        return resolved.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return str(run_dir)
+
+
 def load_run(run_dir: Path) -> dict:
     """One run's row data, refused unless it is a clean ladder arm."""
     config_path = run_dir / "run.config.yaml"
@@ -285,7 +299,7 @@ def main(argv: list[str]) -> int:
                 "platform_rejections": report["platform_rejections"],
                 "throttled_calls": report["throttled_calls"],
                 "cap_stops": run["cap_stops"],
-                "run_dir": str(run["run_dir"]),
+                "run_dir": portable_run_dir(run["run_dir"]),
             }
         )
     (OUT_DIR / "ladder.csv").write_text(buffer.getvalue())
