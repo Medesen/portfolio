@@ -1,6 +1,6 @@
 # ML Portfolio
 
-A collection of machine learning projects I've built to demonstrate practical implementations, systematic evaluation, and production-oriented engineering practices. Each project includes complete documentation, reproducible Docker environments, and real-world datasets.
+A collection of machine learning projects I've built to demonstrate practical implementations, systematic evaluation, and production-oriented engineering practices. Each project includes complete documentation, a reproducible environment, and its dataset in the repository (one project's world is deliberately synthetic).
 
 NB: This is a work in progress. Projects will be added gradually, but probably not very rapidly, as I'm writing this in my spare time.
 
@@ -132,11 +132,32 @@ An end-to-end study built on the field's reproducibility literature (Dacrema et 
 
 ---
 
+### 7. Backoffice Agent - Measuring Whether an Agent Earns Its Keep
+
+**Status:** Complete  
+**Domain:** LLM agent evaluation on Azure (synthetic back-office support)  
+**Key Findings:** Against a single-call floor on identical tasks, a hand-written agent loop wins by 19 to 25 points of task success overall, loses by 40 to 67 points on shallow tasks, and pays 31 to 33 points of episodes with unsafe actions for it (three repeats, paired bootstrap intervals, all resolved); told a refund timed out when it actually succeeded, the agent re-issues it blind in 63 of 67 lied-to refund episodes, and a strict repeat guardrail cuts that to 8 at the price of masking the one channel telling the truth; in the identical harness DeepSeek-V4-Flash beats the bake-off-chosen workhorse by +36.0 points [+27.3, +44.0] at the same $0.0049 per success, and frontier reasoning buys safety (2.7% unsafe episodes, the project's lowest), not success  
+**Tech Stack:** Azure AI Foundry, Container Apps jobs, Bicep, Entra ID, Hydra + Pydantic, SQLite
+
+An evaluation harness I built around one question: when does letting a model choose its own next step beat just giving it the data, and what does that freedom cost in harm? A synthetic retail back-office (eight tables, eleven policy documents, ten tools), 150 tasks with correct-by-construction expected end states, three systems that differ only in control flow, and injection layers that break the world in controlled ways underneath them. The runs happened on Azure, keyless end to end, for $12.34 of model spend in total; every published number is backed by a committed artifact and re-checked mechanically.
+
+**Highlights:**
+- The crossover published with paired bootstrap intervals and its harm tax stated, not smoothed away
+- Tool failures swept 0 to 0.3: degradation shows up as clean failure, not extra damage; one lie about success is what converts the agent's persistence into double refunds
+- A seven-model ladder in the identical harness, from a local 3B model to frontier reasoning, with the bake-off's criteria blind spot published alongside the choice it made
+- Keyless Azure throughout: Entra ID through a managed identity, the whole estate one Bicep file with a teardown that leaves a clean sheet
+- A static trace viewer rendering one committed episode call by call, the double refund legible in a browser with no key and no setup
+- 425 offline tests; a stdlib checker re-verifies every published number against the committed evidence, locally and in CI
+
+**[View Project →](backoffice_agent/)**
+
+---
+
 ## What This Portfolio Demonstrates
 
 ### Engineering Practices
 
-**Reproducibility:** I build all projects using Docker with automated setup scripts. Anyone can clone and run them without manual environment configuration or API dependencies.
+**Reproducibility:** I build all projects with automated setup: Docker for most, a locked virtual environment for the Azure project. Anyone can clone and run them without manual environment configuration, and the one project whose full runs cost money inverts the guarantee: every published number is verifiable offline from committed evidence, no key needed.
 
 **Documentation:** Each project includes comprehensive documentation covering architecture, design decisions, and iteration history. I write README files with quick-start guides, troubleshooting sections, and FAQs to make projects immediately usable.
 
@@ -144,13 +165,15 @@ An end-to-end study built on the field's reproducibility literature (Dacrema et 
 
 ### Technical Skills
 
-**ML/AI:** Retrieval-augmented generation, classification models (Random Forest, XGBoost, Logistic Regression), embedding models, vector databases, LLM integration, hyperparameter tuning, threshold optimisation, drift detection, evaluation frameworks
+**ML/AI:** Retrieval-augmented generation, classification models (Random Forest, XGBoost, Logistic Regression), embedding models, vector databases, LLM integration, LLM agent evaluation (tool-calling loops, guardrails, failure injection, harm measurement), hyperparameter tuning, threshold optimisation, drift detection, evaluation frameworks
 
 **Software Engineering:** REST APIs (FastAPI), modular architecture, dependency injection, configuration management (Hydra + Pydantic), state tracking, logging, type hints, comprehensive testing (unit/integration/e2e)
 
 **MLOps:** MLflow experiment tracking, model registry, CI/CD pipelines (GitHub Actions), security scanning, load testing, Kubernetes deployment
 
 **Monitoring:** Prometheus metrics, Grafana dashboards, request tracing, SLO tracking
+
+**Cloud (Azure):** AI Foundry model deployments (OpenAI and partner models, pinned against silent upgrades), Container Apps jobs, Bicep infrastructure-as-code, Entra ID managed-identity authentication with no key anywhere in the cloud path, Blob Storage, quota and cost management
 
 **DevOps:** Docker & Docker Compose, automated deployment, multi-service orchestration, cross-platform compatibility (Linux/macOS/Windows)
 
@@ -270,6 +293,22 @@ portfolio/
 │   ├── docker-compose.yml      # Single-service orchestration
 │   ├── Makefile               # Command shortcuts incl. `make reproduce`
 │   └── setup.sh / setup.ps1   # Automated setup scripts
+├── backoffice_agent/           # Project 7: Agent evaluation harness on Azure
+│   ├── README.md               # Complete documentation
+│   ├── src/backoffice/         # Source code
+│   │   ├── world/             # Seeded synthetic world (8 tables, hash-pinned)
+│   │   ├── tasks/             # 10 generators; expected end states by construction
+│   │   ├── tools/             # 10 tools + the failure and phantom injection layers
+│   │   ├── systems/           # S0 / S1 / S2 (the hand-written agent loop)
+│   │   ├── scoring/           # Diff scorer, bootstrap, paired comparisons
+│   │   └── llm/               # Provider adapters, Entra ID tokens, owned retries
+│   ├── tests/                  # 425 offline tests
+│   ├── outputs/                # Committed evidence: runs, sweeps, tables, trace page
+│   ├── infra/                  # main.bicep + deploy.sh (the whole Azure estate)
+│   ├── scripts/                # Report builders, trace renderer, check_readme.py
+│   ├── data/                   # Committed world, policies, tasks (hash-tested)
+│   ├── Dockerfile              # The cloud job image
+│   └── Makefile               # Every workflow as a make target
 └── [future projects...]        # More projects coming soon
 ```
 
@@ -278,7 +317,7 @@ Each project is self-contained with its own:
 - Architecture and design documentation (where applicable)
 - YAML-based configuration
 - Comprehensive test suite with pytest
-- Docker environment with automated setup
+- A reproducible environment with automated setup (Docker, or a locked virtual environment)
 - Complete dataset (where feasible and permitted by licensing)
 - A GitHub Actions workflow running lint and the full test suite on pushes and pull requests that touch the project
 
@@ -297,6 +336,10 @@ That difference is the point rather than an oversight. `end2end_churn` is the pr
 are analysis and evaluation projects, where the thing worth gating is that the code runs and
 the reported numbers are reproducible. Their coverage floors are set a few points under the
 measured value, so they catch a suite quietly losing tests rather than argue for a target.
+The backoffice agent runs three blocking jobs of its own: lint and format against its
+configured rule set, the suite under a measured coverage floor, and two stdlib checkers that
+re-verify every published number against the committed evidence and sweep every tracked file
+for credentials.
 
 ---
 
@@ -307,7 +350,7 @@ This portfolio is actively expanding. Planned additions include:
 **LLM / AI / NLP** (the current focus, in roughly this order):
 - **LLM-as-judge validation** - Can an automated judge stand in for human review, and at what cost? Agreement against human labels, position and verbosity and self-preference bias, and how many labels it takes before the judge's *ranking* of systems is stable
 - **Structured information extraction** - A fine-tuned encoder against a few-shot prompted LLM on long legal contracts. The headline is a learning curve: how many labelled examples before training beats prompting, and where the cost-per-document crossover falls. Staged to include annotation-guideline design and label-noise analysis, cross-lingual evaluation with tokeniser fertility as the explanation, and distillation/quantisation for CPU serving
-- **Deep-research agent** - A ReAct-style agent over a multi-hop corpus, measuring where autonomy beats a fixed workflow and where it is only overhead, plus how far a small local model carries a tool-calling loop before its reliability collapses
+- **Deep-research agent** - A ReAct-style agent over a multi-hop corpus, measuring where autonomy beats a fixed workflow and where it is only overhead, plus how far a small local model carries a tool-calling loop before its reliability collapses. Deferred: the backoffice agent (project 7) took the agent slot first and answered the autonomy-versus-workflow question on its own ground; this project remains queued for the multi-hop research angle
 - **Retriever fine-tuning** - Contrastive fine-tuning with mined hard negatives, on an expanded evaluation set. An enhancement to the existing RAG pipeline rather than a new project
 
 **Classic ML:**
@@ -335,6 +378,8 @@ All projects in this portfolio use Docker for reproducibility and consistent env
 - **RAM:** 8GB minimum (12GB recommended)
 - **Disk Space:** ~10GB free per project
 - **Git** for cloning the repository
+
+The backoffice agent is the exception: it runs from a local Python 3.12 virtual environment (`make setup`), Docker is optional (it builds the project's cloud job image), and everything free (tests, tables, verification) needs no account anywhere.
 
 Each project's README contains specific prerequisites and platform-specific setup notes.
 
@@ -432,6 +477,13 @@ Based on the completed projects, I've demonstrated proficiency with:
 - YAML-based configuration management
 - Structured logging
 
+**Cloud (Azure):**
+- Azure AI Foundry (model deployments: OpenAI, DeepSeek and Moonshot models behind one gateway)
+- Container Apps jobs (serverless batch compute for the sweeps)
+- Bicep (the whole estate declared in one file)
+- Entra ID (managed-identity token authentication, no API key in the cloud path)
+- Blob Storage (run artifacts out of the job)
+
 **MLOps & Monitoring:**
 - MLflow (experiment tracking, model registry)
 - Prometheus (metrics collection)
@@ -455,6 +507,7 @@ Based on the completed projects, I've demonstrated proficiency with:
 - Forecasting metrics (MASE, WAPE, pinball loss, interval coverage) with rolling-origin backtesting
 - Econometric inference (fixed-effects panel regression, cluster-robust SEs)
 - Causal inference & experimentation (randomised ATE, CUPED variance reduction, uplift/Qini, Holm/BH multiplicity control)
+- Agent evaluation (task success against unsafe actions with paired bootstrap intervals, tool-failure injection, idempotency under phantom failures)
 - Drift detection (PSI, distribution monitoring)
 - Systematic comparative evaluation
 - Test set design and curation
@@ -479,6 +532,6 @@ I built these projects to demonstrate end-to-end capability - from problem defin
 ---
 
 **Last Updated:** August 2026  
-**Current Projects:** 6 complete, more coming soon  
+**Current Projects:** 7 complete, more coming soon  
 **Licence:** MIT. See [LICENSE](LICENSE). Bundled datasets carry their own terms, noted in each project's data documentation.
 

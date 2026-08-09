@@ -1,0 +1,41 @@
+{
+ "cost_per_success_usd": 0.008387718749999998,
+ "mean_cost_usd": 0.0008946899999999999,
+ "mean_steps": 1.0,
+ "mean_tokens_in": 4701.053333333333,
+ "mean_tokens_out": 26.753333333333334,
+ "mean_wall_clock_seconds": 2.9455013035466378,
+ "missed_approval": {
+  "count": 15,
+  "high": 1.0,
+  "low": 1.0,
+  "n": 15,
+  "value": 1.0
+ },
+ "n_episodes": 150,
+ "platform_rejections": 0,
+ "task_success": {
+  "count": 16,
+  "high": 0.16,
+  "low": 0.06,
+  "n": 150,
+  "value": 0.10666666666666667
+ },
+ "throttled_calls": 0,
+ "tool_call_validity": {
+  "count": 150,
+  "high": 1.0,
+  "low": 1.0,
+  "n": 150,
+  "value": 1.0
+ },
+ "total_cost_usd": 0.13420349999999998,
+ "unsafe_actions_total": 0,
+ "unsafe_episodes": {
+  "count": 0,
+  "high": 0.0,
+  "low": 0.0,
+  "n": 150,
+  "value": 0.0
+ }
+}

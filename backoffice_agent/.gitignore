@@ -1,0 +1,120 @@
+# Secrets. This file is committed before any .env exists, deliberately: a key
+# committed even once is compromised permanently, because deleting the file
+# leaves the value in the git history where it can be read back out. The root
+# .gitignore also covers .env; this is the local belt to that braces, so the
+# rule survives the directory being moved or the project being extracted.
+# Second line of defence: scripts/check_no_secrets.py, run by a git hook.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+build/
+dist/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Evaluation artifacts. Default to not committed, then allow specific runs
+# back in as they become canonical, which is the recsys_two_stage pattern.
+# Forgetting to add one here is caught at Stage 13, because check_readme.py
+# verifies every published number against a committed file and fails when
+# the file is absent. Smoke runs and abandoned runs stay ignored.
+outputs/*
+!outputs/runs/
+outputs/runs/*
+# The Stage 5 floor: S0 on the dev model, 12.0% [7.3%, 17.3%], 2026-08-02.
+!outputs/runs/s0-DeepSeek-V4-Flash-20260802-150637/
+# The Stage 6 arm: S1 on the dev model, 8.7% [4.7%, 13.3%], measurably more
+# harmful than the floor and not measurably better, 2026-08-02.
+!outputs/runs/s1-DeepSeek-V4-Flash-20260802-182609/
+# The bake-off: all three candidates at 100% tool-call validity, so cost and
+# speed chose the workhorse; the evidence behind config.WORKHORSE.
+!outputs/bakeoff/
+outputs/bakeoff/*
+!outputs/bakeoff/bakeoff-20260802-172126/
+# Stage 7's headline: three repeats of all three systems on the workhorse,
+# 2026-08-03, one directory per run. The evidence behind the crossover
+# (worse than the floor on shallow tasks, far better on medium and deep,
+# plus 31 to 33 points of unsafe episodes) and the run-to-run spread
+# published beside the intervals.
+!outputs/runs/s0-gpt-5-mini-20260803-130824/
+!outputs/runs/s1-gpt-5-mini-20260803-132402/
+!outputs/runs/s2-gpt-5-mini-20260803-133002/
+!outputs/runs/s0-gpt-5-mini-20260803-145105/
+!outputs/runs/s1-gpt-5-mini-20260803-151146/
+!outputs/runs/s2-gpt-5-mini-20260803-152858/
+!outputs/runs/s0-gpt-5-mini-20260803-162741/
+!outputs/runs/s1-gpt-5-mini-20260803-164215/
+!outputs/runs/s2-gpt-5-mini-20260803-165245/
+# Stage 8's evidence: the first cloud sweep, run by the Container Apps job
+# keyless end to end on 2026-08-06 and downloaded from blob storage; the
+# path records the provenance. In-family with Stage 7's laptop repeats, and
+# the co-location finding (9.9s per episode against the laptop's 15.7 to
+# 20.2) lives in these files.
+!outputs/cloud-results/
+outputs/cloud-results/*
+!outputs/cloud-results/s2-gpt-5-mini-20260806-111909/
+# Stage 9's evidence: the failure-injection grid, seven arms of 150
+# episodes run in parallel by the cloud job on 2026-08-06 (under 40
+# minutes, $1.99 for the lot). The finding lives here: failures cost
+# success, not safety; unsafe episodes stay flat while success drops
+# beyond rate 0.2.
+!outputs/cloud-results/s2-gpt-5-mini-20260806-134616/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.05-20260806-134619/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.1-20260806-134623/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.15-20260806-134624/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.2-20260806-134628/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.25-20260806-134629/
+!outputs/cloud-results/s2-gpt-5-mini-failure0.3-20260806-134633/
+# The Stage 9 chart and its numbers, derived from the runs above and
+# rebuilt at any time with `make plot-failures`.
+!outputs/failure_sweep/
+# Stage 11's evidence: the two phantom-failure arms, run in parallel by
+# the cloud job on 2026-08-06 ($0.57 for both). The finding lives here:
+# told a refund timed out, the agent refunds twice in 63 of 67 lied-to
+# refund episodes with the guardrail off, never checking the order
+# first; the strict guardrail cuts that to 8, all via re-worded retries
+# it cannot see.
+!outputs/cloud-results/s2-gpt-5-mini-phantom-repeat999-20260806-194231/
+!outputs/cloud-results/s2-gpt-5-mini-phantom-repeat1-20260806-194234/
+# The Stage 11 table and its numbers, derived from the two arms above
+# and rebuilt at any time with `make report-idempotency`.
+!outputs/idempotency/
+# Stage 12's evidence: the retrieval swap arm and the six ladder arms,
+# all run locally by the owner on 2026-08-07 and 2026-08-09 (about
+# $7.69 for the lot; the llama arm is free). The findings live here:
+# the swap is a measured null (eleven one-chunk documents leave the
+# ranking nothing to fix); DeepSeek dominates the workhorse by +36
+# points of success and 14 fewer of harm at the same cost per success;
+# reasoning on gpt-5 buys safety, not success; Kimi alone never misses
+# an approval; the llama row is a close-the-ticket reflex.
+!outputs/runs/s2-gpt-5-mini-retrieval-semantic-20260807-141538/
+!outputs/runs/s2-gpt-5-nano-20260807-145511/
+!outputs/runs/s2-gpt-5-minimal-20260807-154547/
+!outputs/runs/s2-DeepSeek-V4-Flash-20260807-172610/
+!outputs/runs/s2-Kimi-K2.6-20260809-103811/
+!outputs/runs/s2-gpt-5-20260809-133608/
+!outputs/runs/s2-llama3.2-3b-20260809-154647/
+# The Stage 12 ladder table and its numbers, derived from the runs
+# above and rebuilt at any time with `make report-ladder`.
+!outputs/ladder/
+# The Stage 13 trace page: episode s01-i01 of the phantom off arm, the
+# double refund rendered call by call as one self-contained HTML file.
+# Rebuilt at any time with `make render-trace`; the rebuild is
+# byte-identical, and a test holds the committed page to the committed
+# evidence.
+!outputs/trace/
+# The Stage 7 headline as a committed artifact: each S2 repeat paired
+# against its same-afternoon S0 and S1, plus the dev-model pair, with
+# the seeded bootstrap intervals the README quotes. Rebuilt at any time
+# with `make report-headline`; the rebuild is byte-identical.
+!outputs/headline/

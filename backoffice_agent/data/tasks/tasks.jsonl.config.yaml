@@ -1,0 +1,4 @@
+db_path: data/backoffice.db
+out_path: data/tasks/tasks.jsonl
+per_generator: 15
+seed: 20260729
