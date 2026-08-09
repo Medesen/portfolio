@@ -1,5 +1,6 @@
 .PHONY: help setup test lint doctor data tasks smoke bakeoff plot-failures report-idempotency \
-	report-ladder retrieval-deps check-secrets hooks lock clean docker-build docker-doctor
+	report-ladder render-trace retrieval-deps check-secrets check-readme hooks lock clean \
+	docker-build docker-doctor
 
 # Most targets run against a local virtual environment. The docker-* targets
 # build and exercise the Stage 8 job image. Every target that runs inside the
@@ -51,6 +52,9 @@ report-idempotency: $(VENV)/bin/activate ## Build the Stage 11 table and CSV fro
 report-ladder: $(VENV)/bin/activate ## Build the Stage 12 model-ladder table and CSV from local runs
 	@$(PY) scripts/report_ladder.py
 
+render-trace: $(VENV)/bin/activate ## Rebuild the committed trace page from committed evidence (byte-identical)
+	@$(PY) scripts/render_trace.py
+
 retrieval-deps: $(VENV)/bin/activate ## Install the [retrieval] extra for the Stage 12 semantic arm (CPU torch)
 	# The CPU wheel index keeps torch to a few hundred megabytes; on Linux
 	# the default index serves the multi-gigabyte CUDA build instead. Not
@@ -66,6 +70,9 @@ lint: $(VENV)/bin/activate ## Lint against the rule set configured in pyproject.
 
 check-secrets: ## Scan every tracked file in the repo for anything credential-shaped
 	@python3 scripts/check_no_secrets.py --all
+
+check-readme: ## Verify every published number against the committed artifacts (stdlib only)
+	@python3 scripts/check_readme.py
 
 hooks: ## Install the pre-commit hook that blocks credentials (once per clone)
 	@./scripts/install_hooks.sh

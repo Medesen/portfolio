@@ -107,3 +107,9 @@ outputs/cloud-results/*
 # The Stage 12 ladder table and its numbers, derived from the runs
 # above and rebuilt at any time with `make report-ladder`.
 !outputs/ladder/
+# The Stage 13 trace page: episode s01-i01 of the phantom off arm, the
+# double refund rendered call by call as one self-contained HTML file.
+# Rebuilt at any time with `make render-trace`; the rebuild is
+# byte-identical, and a test holds the committed page to the committed
+# evidence.
+!outputs/trace/
