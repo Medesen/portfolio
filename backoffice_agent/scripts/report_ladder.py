@@ -257,7 +257,9 @@ def main(argv: list[str]) -> int:
         "cap_stops",
         "run_dir",
     ]
-    writer = csv.DictWriter(buffer, fieldnames=fields)
+    # LF endings, like report_idempotency: the csv module's default CRLF
+    # would make every regeneration diff against the committed artifact.
+    writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     for run in runs:
         report = run["report"]

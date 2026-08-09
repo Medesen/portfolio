@@ -97,6 +97,10 @@ def test_the_table_orders_rungs_by_the_declared_ladder(
     assert "comparable only within one tokeniser family" in table
     csv_text = (out_dir / "ladder.csv").read_text()
     assert csv_text.splitlines()[1].startswith("gpt-5-nano,")
+    # LF only: the csv module's default CRLF would make every rebuild of
+    # the committed artifact show a phantom diff (found at the Stage 12
+    # evidence commit, where git normalised the blob).
+    assert "\r" not in (out_dir / "ladder.csv").read_bytes().decode()
     capsys.readouterr()
 
 
